@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
+import { DatabaseService } from "./database/database.service";
 import { HealthController } from "./health/health.controller";
+import { AlphaVantageService } from "./market-data/alpha-vantage.service";
 import { PortfolioController } from "./portfolio/portfolio.controller";
 import { ReportsController } from "./reports/reports.controller";
 import { StocksController } from "./stocks/stocks.controller";
@@ -15,6 +17,6 @@ import { WatchlistService } from "./watchlist/watchlist.service";
     StocksController,
     WatchlistController
   ],
-  providers: [StocksService, WatchlistService]
+  providers: [AlphaVantageService, DatabaseService, StocksService, WatchlistService]
 })
 export class AppModule {}

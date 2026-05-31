@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { DatabaseService } from "../database/database.service";
+import {
+  AlphaVantageOverview,
+  AlphaVantageQuote,
+  AlphaVantageService
+} from "../market-data/alpha-vantage.service";
 
 export interface StockProfile {
   ticker: string;
@@ -17,85 +24,87 @@ export interface StockProfile {
   topFeatures: string[];
 }
 
-const stocks: StockProfile[] = [
-  {
-    ticker: "AAPL",
-    name: "Apple Inc.",
-    exchange: "NASDAQ",
-    sector: "Technology",
-    price: 193.12,
-    changePercent: 0.84,
-    classification: "HOLD",
-    marketCap: 2980000000000,
-    peRatio: 29.8,
-    revenueGrowth: 0.06,
-    grossMargin: 0.46,
-    modelVersion: "baseline-v0",
-    confidence: 0.72,
-    topFeatures: ["gross_margin", "free_cash_flow", "price_momentum"]
-  },
-  {
-    ticker: "MSFT",
-    name: "Microsoft Corporation",
-    exchange: "NASDAQ",
-    sector: "Technology",
-    price: 421.7,
-    changePercent: 1.22,
-    classification: "BUY",
-    marketCap: 3130000000000,
-    peRatio: 35.1,
-    revenueGrowth: 0.14,
-    grossMargin: 0.69,
-    modelVersion: "baseline-v0",
-    confidence: 0.81,
-    topFeatures: ["revenue_growth", "gross_margin", "operating_margin"]
-  },
-  {
-    ticker: "JPM",
-    name: "JPMorgan Chase & Co.",
-    exchange: "NYSE",
-    sector: "Financial Services",
-    price: 204.59,
-    changePercent: -0.31,
-    classification: "WATCH",
-    marketCap: 589000000000,
-    peRatio: 12.4,
-    revenueGrowth: 0.09,
-    grossMargin: 0.38,
-    modelVersion: "baseline-v0",
-    confidence: 0.64,
-    topFeatures: ["valuation", "credit_quality", "net_interest_income"]
-  }
-];
+interface StockRow {
+  id: string;
+  ticker: string;
+  name: string;
+  exchange: string;
+  sector: string;
+  price: string | null;
+  change_percent: string | null;
+  market_cap: string | null;
+  pe_ratio: string | null;
+  revenue: string | null;
+  gross_margin: string | null;
+  fetched_at: Date | null;
+}
 
 @Injectable()
 export class StocksService {
-  search(query?: string) {
-    if (!query) {
-      return stocks.map(this.toSummary);
+  private readonly cacheTtlSeconds = Number(process.env.MARKET_DATA_CACHE_TTL_SECONDS ?? 900);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly alphaVantage: AlphaVantageService
+  ) {}
+
+  async search(query?: string) {
+    const normalizedQuery = query?.trim();
+    let cached = await this.searchCached(normalizedQuery);
+
+    if (!normalizedQuery || cached.length > 0) {
+      return this.rankResults(cached, normalizedQuery).map(this.toSummary);
     }
 
-    const normalized = query.toLowerCase();
-    return stocks
-      .filter((stock) => {
-        return (
-          stock.ticker.toLowerCase().includes(normalized) ||
-          stock.name.toLowerCase().includes(normalized)
-        );
-      })
-      .map(this.toSummary);
-  }
+    try {
+      const matches = await this.alphaVantage.searchSymbols(normalizedQuery);
+      for (const match of matches) {
+        await this.upsertStock({
+          ticker: match.symbol,
+          name: match.name,
+          exchange: match.exchange,
+          sector: "Unknown"
+        });
+      }
 
-  getProfile(ticker: string) {
-    const stock = stocks.find((item) => item.ticker === ticker.toUpperCase());
-    if (!stock) {
-      throw new NotFoundException(`Unknown ticker ${ticker}`);
+      const refreshed = await this.searchCached(normalizedQuery);
+      return this.rankResults(refreshed, normalizedQuery).map(this.toSummary);
+    } catch {
+      return this.rankResults(cached, normalizedQuery).map(this.toSummary);
     }
-    return stock;
   }
 
-  classify(ticker: string) {
-    const stock = this.getProfile(ticker);
+  async getProfile(ticker: string): Promise<StockProfile> {
+    const normalizedTicker = this.normalizeTicker(ticker);
+    const cached = await this.findCachedProfile(normalizedTicker);
+
+    if (cached && this.isFresh(cached.fetched_at)) {
+      return this.toProfile(cached);
+    }
+
+    try {
+      await this.refreshFromProvider(normalizedTicker);
+      const refreshed = await this.findCachedProfile(normalizedTicker);
+      if (refreshed) {
+        return this.toProfile(refreshed);
+      }
+    } catch (error) {
+      if (cached) {
+        return this.toProfile(cached);
+      }
+
+      if (error instanceof ServiceUnavailableException) {
+        throw error;
+      }
+
+      throw new ServiceUnavailableException(`Unable to refresh market data for ${normalizedTicker}`);
+    }
+
+    throw new NotFoundException(`Unknown ticker ${normalizedTicker}`);
+  }
+
+  async classify(ticker: string) {
+    const stock = await this.getProfile(ticker);
     return {
       ticker: stock.ticker,
       label: stock.classification,
@@ -106,16 +115,293 @@ export class StocksService {
     };
   }
 
-  private toSummary(stock: StockProfile) {
-    const {
+  private async refreshFromProvider(ticker: string) {
+    const quote = await this.alphaVantage.getQuote(ticker);
+    await delay(1100);
+    const overview = await this.alphaVantage.getOverview(ticker);
+
+    const stockId = await this.upsertStock({
+      ticker,
+      name: overview.name,
+      exchange: overview.exchange,
+      sector: overview.sector
+    });
+
+    await this.upsertQuote(stockId, quote);
+    await this.upsertMetrics(stockId, quote.tradingDay, overview);
+    await this.markFetched(ticker);
+  }
+
+  private async searchCached(query?: string): Promise<StockRow[]> {
+    const params: unknown[] = [];
+    let where = "";
+
+    if (query) {
+      params.push(`%${query.toLowerCase()}%`);
+      where = "WHERE lower(s.ticker) LIKE $1 OR lower(s.name) LIKE $1";
+    }
+
+    const result = await this.db.query<StockRow>(
+      `
+      SELECT
+        s.id,
+        s.ticker,
+        s.name,
+        s.exchange,
+        s.sector,
+        sp.close_price AS price,
+        CASE
+          WHEN sp.open_price IS NOT NULL AND sp.open_price > 0
+          THEN ((sp.close_price - sp.open_price) / sp.open_price) * 100
+          ELSE 0
+        END AS change_percent,
+        fm.market_cap,
+        fm.pe_ratio,
+        fm.revenue,
+        fm.gross_margin,
+        mdc.fetched_at
+      FROM stocks s
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM stock_prices
+        WHERE stock_id = s.id
+        ORDER BY price_date DESC
+        LIMIT 1
+      ) sp ON true
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM financial_metrics
+        WHERE stock_id = s.id
+        ORDER BY period_end DESC
+        LIMIT 1
+      ) fm ON true
+      LEFT JOIN market_data_cache mdc ON mdc.ticker = s.ticker
+      ${where}
+      ORDER BY s.ticker
+      LIMIT 25
+      `,
+      params
+    );
+
+    return result.rows;
+  }
+
+  private async findCachedProfile(ticker: string): Promise<StockRow | null> {
+    const result = await this.db.query<StockRow>(
+      `
+      SELECT
+        s.id,
+        s.ticker,
+        s.name,
+        s.exchange,
+        s.sector,
+        sp.close_price AS price,
+        CASE
+          WHEN sp.open_price IS NOT NULL AND sp.open_price > 0
+          THEN ((sp.close_price - sp.open_price) / sp.open_price) * 100
+          ELSE 0
+        END AS change_percent,
+        fm.market_cap,
+        fm.pe_ratio,
+        fm.revenue,
+        fm.gross_margin,
+        mdc.fetched_at
+      FROM stocks s
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM stock_prices
+        WHERE stock_id = s.id
+        ORDER BY price_date DESC
+        LIMIT 1
+      ) sp ON true
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM financial_metrics
+        WHERE stock_id = s.id
+        ORDER BY period_end DESC
+        LIMIT 1
+      ) fm ON true
+      LEFT JOIN market_data_cache mdc ON mdc.ticker = s.ticker
+      WHERE s.ticker = $1
+      LIMIT 1
+      `,
+      [ticker]
+    );
+
+    return result.rows[0] ?? null;
+  }
+
+  private async upsertStock(stock: {
+    ticker: string;
+    name: string;
+    exchange: string;
+    sector: string;
+  }): Promise<string> {
+    const result = await this.db.query<{ id: string }>(
+      `
+      INSERT INTO stocks (id, ticker, name, exchange, sector)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (ticker) DO UPDATE
+      SET
+        name = EXCLUDED.name,
+        exchange = EXCLUDED.exchange,
+        sector = EXCLUDED.sector
+      RETURNING id
+      `,
+      [
+        randomUUID(),
+        stock.ticker.toUpperCase(),
+        stock.name || stock.ticker.toUpperCase(),
+        stock.exchange || "Unknown",
+        stock.sector || "Unknown"
+      ]
+    );
+
+    return result.rows[0].id;
+  }
+
+  private async upsertQuote(stockId: string, quote: AlphaVantageQuote) {
+    const openPrice =
+      quote.changePercent === -100 ? null : quote.price / (1 + quote.changePercent / 100);
+
+    await this.db.query(
+      `
+      INSERT INTO stock_prices (
+        id,
+        stock_id,
+        price_date,
+        open_price,
+        close_price,
+        volume
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (stock_id, price_date) DO UPDATE
+      SET
+        open_price = EXCLUDED.open_price,
+        close_price = EXCLUDED.close_price,
+        volume = EXCLUDED.volume
+      `,
+      [randomUUID(), stockId, quote.tradingDay, openPrice, quote.price, quote.volume]
+    );
+  }
+
+  private async upsertMetrics(stockId: string, periodEnd: string, overview: AlphaVantageOverview) {
+    await this.db.query(
+      `
+      INSERT INTO financial_metrics (
+        id,
+        stock_id,
+        period_end,
+        revenue,
+        gross_margin,
+        pe_ratio,
+        market_cap
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT (stock_id, period_end) DO UPDATE
+      SET
+        revenue = EXCLUDED.revenue,
+        gross_margin = EXCLUDED.gross_margin,
+        pe_ratio = EXCLUDED.pe_ratio,
+        market_cap = EXCLUDED.market_cap
+      `,
+      [
+        randomUUID(),
+        stockId,
+        periodEnd,
+        overview.revenue,
+        overview.grossMargin,
+        overview.peRatio,
+        overview.marketCap
+      ]
+    );
+  }
+
+  private async markFetched(ticker: string) {
+    await this.db.query(
+      `
+      INSERT INTO market_data_cache (ticker, fetched_at)
+      VALUES ($1, now())
+      ON CONFLICT (ticker) DO UPDATE
+      SET fetched_at = EXCLUDED.fetched_at
+      `,
+      [ticker]
+    );
+  }
+
+  private isFresh(fetchedAt: Date | null): boolean {
+    if (!fetchedAt) {
+      return false;
+    }
+
+    const ageMs = Date.now() - fetchedAt.getTime();
+    return ageMs < this.cacheTtlSeconds * 1000;
+  }
+
+  private normalizeTicker(ticker: string): string {
+    const normalized = ticker?.trim().toUpperCase();
+    if (!normalized) {
+      throw new NotFoundException("Ticker is required");
+    }
+    return normalized;
+  }
+
+  private rankResults(stocks: StockRow[], query?: string): StockRow[] {
+    const normalized = query?.trim().toUpperCase();
+    if (!normalized) {
+      return stocks;
+    }
+
+    return [...stocks].sort((left, right) => {
+      const leftExact = left.ticker === normalized ? 0 : 1;
+      const rightExact = right.ticker === normalized ? 0 : 1;
+      if (leftExact !== rightExact) {
+        return leftExact - rightExact;
+      }
+
+      const leftPrefix = left.ticker.startsWith(normalized) ? 0 : 1;
+      const rightPrefix = right.ticker.startsWith(normalized) ? 0 : 1;
+      if (leftPrefix !== rightPrefix) {
+        return leftPrefix - rightPrefix;
+      }
+
+      return left.ticker.localeCompare(right.ticker);
+    });
+  }
+
+  private toProfile = (stock: StockRow): StockProfile => ({
+    ticker: stock.ticker,
+    name: stock.name,
+    exchange: stock.exchange,
+    sector: stock.sector,
+    price: Number(stock.price ?? 0),
+    changePercent: Number(stock.change_percent ?? 0),
+    classification: "HOLD",
+    marketCap: Number(stock.market_cap ?? 0),
+    peRatio: Number(stock.pe_ratio ?? 0),
+    revenueGrowth: 0,
+    grossMargin: Number(stock.gross_margin ?? 0),
+    modelVersion: "baseline-v0",
+    confidence: 0.66,
+    topFeatures: ["revenue_growth", "gross_margin", "price_momentum"]
+  });
+
+  private toSummary = (stock: StockRow) => {
+    const { ticker, name, exchange, sector } = stock;
+    return {
       ticker,
       name,
       exchange,
       sector,
-      price,
-      changePercent,
-      classification
-    } = stock;
-    return { ticker, name, exchange, sector, price, changePercent, classification };
-  }
+      price: Number(stock.price ?? 0),
+      changePercent: Number(stock.change_percent ?? 0),
+      classification: "HOLD" as const
+    };
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }

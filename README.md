@@ -41,6 +41,10 @@ Copy environment variables:
 cp .env.example .env
 ```
 
+Set `ALPHA_VANTAGE_API_KEY` in `.env` before using stock search or profile routes.
+Stock profile requests are fetched on demand, persisted in PostgreSQL, and reused for
+`MARKET_DATA_CACHE_TTL_SECONDS` seconds.
+
 ## Run Commands
 
 Start PostgreSQL and Redis:
@@ -55,7 +59,7 @@ Start the frontend:
 npm run dev:frontend
 ```
 
-Start the NestJS API gateway:
+Start the backend (NestJS API gateway):
 
 ```bash
 npm run dev:api

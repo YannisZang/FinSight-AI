@@ -82,3 +82,8 @@ CREATE TABLE IF NOT EXISTS ml_classifications (
   top_features JSONB NOT NULL DEFAULT '[]'::jsonb,
   classified_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS market_data_cache (
+  ticker TEXT PRIMARY KEY,
+  fetched_at TIMESTAMPTZ NOT NULL
+);

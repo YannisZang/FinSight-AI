@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import {
   AnalysisReport,
   StockProfile,
   StockSummary,
   generateReport,
-  getStockProfile,
-  searchStocks
+  getStockProfile
 } from "../lib/api";
 
 function formatCurrency(value: number) {
@@ -26,22 +25,20 @@ function formatLargeNumber(value: number) {
 }
 
 export function StockWorkspace() {
-  const [query, setQuery] = useState("");
   const [stocks, setStocks] = useState<StockSummary[]>([]);
   const [selectedTicker, setSelectedTicker] = useState("AAPL");
   const [profile, setProfile] = useState<StockProfile | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
+  const [addFormOpen, setAddFormOpen] = useState(false);
+  const [tickerInput, setTickerInput] = useState("");
+  const [addingTicker, setAddingTicker] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
   const [loadingReport, setLoadingReport] = useState(false);
 
-  useEffect(() => {
-    searchStocks(query).then(setStocks).catch(() => setStocks([]));
-  }, [query]);
-
-  useEffect(() => {
-    getStockProfile(selectedTicker).then(setProfile).catch(() => setProfile(null));
-  }, [selectedTicker]);
-
   const watchlist = useMemo(() => stocks.slice(0, 3), [stocks]);
+  const normalizedTickerInput = tickerInput.trim().toUpperCase();
+  const canAddTicker = /^[A-Z.]{1,12}$/.test(normalizedTickerInput);
 
   async function onGenerateReport() {
     setLoadingReport(true);
@@ -52,15 +49,93 @@ export function StockWorkspace() {
     }
   }
 
+  async function loadProfile(ticker: string, addToList = false) {
+    const normalizedTicker = ticker.toUpperCase();
+    setSelectedTicker(normalizedTicker);
+    setLoadingProfile(true);
+    setProfileError("");
+    try {
+      const nextProfile = await getStockProfile(normalizedTicker);
+      setProfile(nextProfile);
+      if (addToList) {
+        setStocks((current) => upsertStock(current, nextProfile));
+      }
+      return nextProfile;
+    } catch (error) {
+      setProfile(null);
+      const message = error instanceof Error ? error.message : `Could not load ${normalizedTicker}.`;
+      setProfileError(message);
+      return null;
+    } finally {
+      setLoadingProfile(false);
+    }
+  }
+
+  function openTicker(ticker: string) {
+    const normalizedTicker = ticker.toUpperCase();
+    setReport(null);
+    loadProfile(normalizedTicker);
+  }
+
+  async function onAddStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canAddTicker || addingTicker) {
+      return;
+    }
+
+    setAddingTicker(true);
+    setReport(null);
+    const nextProfile = await loadProfile(normalizedTickerInput, true);
+    setAddingTicker(false);
+
+    if (nextProfile) {
+      setTickerInput("");
+      setAddFormOpen(false);
+    }
+  }
+
   return (
     <main className="min-h-screen px-5 py-6 md:px-8">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-col gap-3 border-b border-zinc-200 pb-5 md:flex-row md:items-end md:justify-between">
-          <div>
+        <header className="flex flex-col gap-4 border-b border-zinc-200 pb-5 md:flex-row md:items-end md:justify-between">
+          <div className="space-y-3">
             <p className="text-sm font-medium text-accent">AI Finance Intelligence</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-normal text-ink">
-              Stock research workspace
-            </h1>
+            <h1 className="text-3xl font-semibold tracking-normal text-ink">Stock research workspace</h1>
+            <div>
+              {addFormOpen ? (
+                <form onSubmit={onAddStock} className="flex w-full max-w-sm gap-2 sm:w-auto">
+                  <input
+                    autoFocus
+                    value={tickerInput}
+                    onChange={(event) => setTickerInput(event.target.value)}
+                    placeholder="Ticker"
+                    className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm uppercase outline-none ring-accent/20 focus:ring-4 sm:w-36"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!canAddTicker || addingTicker || loadingProfile}
+                    className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {addingTicker ? "Adding..." : "Add"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddFormOpen(false)}
+                    className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-700"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAddFormOpen(true)}
+                  className="w-fit rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white"
+                >
+                  Add stock
+                </button>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-right text-sm">
             <Metric label="Tracked" value={String(watchlist.length)} />
@@ -72,24 +147,12 @@ export function StockWorkspace() {
         <section className="grid gap-5 lg:grid-cols-[360px_1fr]">
           <aside className="space-y-4">
             <div className="rounded-lg border border-zinc-200 bg-panel p-4">
-              <label className="text-sm font-medium text-zinc-700" htmlFor="stock-search">
-                Stock search
-              </label>
-              <input
-                id="stock-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search ticker or company"
-                className="mt-2 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none ring-accent/20 focus:ring-4"
-              />
+              <h2 className="text-sm font-semibold text-ink">Tracked stocks</h2>
               <div className="mt-4 overflow-hidden rounded-md border border-zinc-200">
                 {stocks.map((stock) => (
                   <button
                     key={stock.ticker}
-                    onClick={() => {
-                      setSelectedTicker(stock.ticker);
-                      setReport(null);
-                    }}
+                    onClick={() => openTicker(stock.ticker)}
                     className="flex w-full items-center justify-between border-b border-zinc-100 bg-white px-3 py-3 text-left text-sm last:border-b-0 hover:bg-zinc-50"
                   >
                     <span>
@@ -104,6 +167,11 @@ export function StockWorkspace() {
                     </span>
                   </button>
                 ))}
+                {stocks.length === 0 ? (
+                  <div className="bg-white px-3 py-3 text-sm text-zinc-500">
+                    Add a ticker to start tracking stocks.
+                  </div>
+                ) : null}
               </div>
             </div>
 
@@ -121,7 +189,11 @@ export function StockWorkspace() {
           </aside>
 
           <section className="space-y-5">
-            {profile ? (
+            {loadingProfile ? (
+              <div className="rounded-lg border border-zinc-200 bg-panel p-5 text-sm text-zinc-500">
+                Loading {selectedTicker.toUpperCase()}...
+              </div>
+            ) : profile ? (
               <>
                 <div className="rounded-lg border border-zinc-200 bg-panel p-5">
                   <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -183,7 +255,7 @@ export function StockWorkspace() {
               </>
             ) : (
               <div className="rounded-lg border border-zinc-200 bg-panel p-5 text-sm text-zinc-500">
-                Select a stock to load its profile.
+                {profileError || "Select a stock to load its profile."}
               </div>
             )}
           </section>
@@ -191,6 +263,25 @@ export function StockWorkspace() {
       </div>
     </main>
   );
+}
+
+function upsertStock(stocks: StockSummary[], stock: StockProfile): StockSummary[] {
+  const summary: StockSummary = {
+    ticker: stock.ticker,
+    name: stock.name,
+    exchange: stock.exchange,
+    sector: stock.sector,
+    price: stock.price,
+    changePercent: stock.changePercent,
+    classification: stock.classification
+  };
+
+  const existingIndex = stocks.findIndex((item) => item.ticker === summary.ticker);
+  if (existingIndex === -1) {
+    return [summary, ...stocks];
+  }
+
+  return stocks.map((item, index) => (index === existingIndex ? summary : item));
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

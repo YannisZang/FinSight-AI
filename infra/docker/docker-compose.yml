@@ -24,6 +24,8 @@ services:
       DATABASE_URL: postgresql://finance:finance@postgres:5432/finance
       REDIS_URL: redis://redis:6379/0
       ML_SERVICE_URL: http://ml-ai:8000
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+      MARKET_DATA_CACHE_TTL_SECONDS: ${MARKET_DATA_CACHE_TTL_SECONDS:-900}
     ports:
       - "3001:3001"
     depends_on:

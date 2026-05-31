@@ -7,16 +7,16 @@ export class WatchlistService {
 
   constructor(private readonly stocksService: StocksService) {}
 
-  list() {
-    return Array.from(this.tickers).map((ticker) => ({
+  async list() {
+    return Promise.all(Array.from(this.tickers).map(async (ticker) => ({
       id: `watchlist-${ticker.toLowerCase()}`,
       ticker,
       addedAt: new Date().toISOString(),
-      stock: this.stocksService.getProfile(ticker)
-    }));
+      stock: await this.stocksService.getProfile(ticker)
+    })));
   }
 
-  add(ticker: string) {
+  async add(ticker: string) {
     this.tickers.add(ticker.toUpperCase());
     return this.list();
   }

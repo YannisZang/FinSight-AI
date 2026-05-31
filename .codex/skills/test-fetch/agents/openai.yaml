@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test FinSight App"
+  short_description: "Run local frontend and backend checks"
+  default_prompt: "Use $test-fetch to test the FinSight frontend and backend after a fetch-related change."
