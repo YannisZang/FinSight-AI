@@ -18,6 +18,14 @@ export interface StockProfile extends StockSummary {
   topFeatures: string[];
 }
 
+export interface StockProfileLookup {
+  ticker: string;
+  status: "ready" | "stale" | "queued" | "refreshing" | "failed";
+  profile?: StockProfile;
+  jobId?: string;
+  error?: string;
+}
+
 export interface AnalysisReport {
   id: string;
   ticker: string;
@@ -59,7 +67,13 @@ export function searchStocks(query = "") {
 }
 
 export function getStockProfile(ticker: string) {
-  return request<StockProfile>(`/stocks/${ticker}/profile`);
+  return request<StockProfileLookup>(`/stocks/${ticker}/profile`);
+}
+
+export function refreshStockProfile(ticker: string) {
+  return request<StockProfileLookup>(`/stocks/${ticker}/refresh`, {
+    method: "POST"
+  });
 }
 
 export function generateReport(ticker: string) {

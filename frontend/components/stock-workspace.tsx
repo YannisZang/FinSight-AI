@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   AnalysisReport,
   StockProfile,
+  StockProfileLookup,
   StockSummary,
   generateReport,
-  getStockProfile
+  getStockProfile,
+  refreshStockProfile
 } from "../lib/api";
 
 function formatCurrency(value: number) {
@@ -24,21 +26,52 @@ function formatLargeNumber(value: number) {
   }).format(value);
 }
 
+type WatchlistStock = StockSummary & {
+  status: "loading" | "ready" | "error";
+  error?: string;
+};
+
 export function StockWorkspace() {
-  const [stocks, setStocks] = useState<StockSummary[]>([]);
+  const [stocks, setStocks] = useState<WatchlistStock[]>([]);
+  const [recentlyViewed, setRecentlyViewed] = useState<StockSummary[]>([]);
   const [selectedTicker, setSelectedTicker] = useState("AAPL");
+  const selectedTickerRef = useRef(selectedTicker);
+  const inFlightTickersRef = useRef(new Set<string>());
   const [profile, setProfile] = useState<StockProfile | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [addFormOpen, setAddFormOpen] = useState(false);
   const [tickerInput, setTickerInput] = useState("");
-  const [addingTicker, setAddingTicker] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [loadingReport, setLoadingReport] = useState(false);
 
-  const watchlist = useMemo(() => stocks.slice(0, 3), [stocks]);
   const normalizedTickerInput = tickerInput.trim().toUpperCase();
   const canAddTicker = /^[A-Z.]{1,12}$/.test(normalizedTickerInput);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("finance-recently-viewed");
+    if (!saved) {
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(saved) as StockSummary[];
+      if (Array.isArray(parsed)) {
+        setRecentlyViewed(parsed.slice(0, 10));
+      }
+    } catch {
+      window.localStorage.removeItem("finance-recently-viewed");
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("finance-recently-viewed", JSON.stringify(recentlyViewed));
+  }, [recentlyViewed]);
+
+  function selectTicker(ticker: string) {
+    selectedTickerRef.current = ticker;
+    setSelectedTicker(ticker);
+  }
 
   async function onGenerateReport() {
     setLoadingReport(true);
@@ -51,47 +84,107 @@ export function StockWorkspace() {
 
   async function loadProfile(ticker: string, addToList = false) {
     const normalizedTicker = ticker.toUpperCase();
-    setSelectedTicker(normalizedTicker);
-    setLoadingProfile(true);
+
+    if (addToList) {
+      setStocks((current) => upsertPendingStock(current, normalizedTicker));
+    }
+
+    if (inFlightTickersRef.current.has(normalizedTicker)) {
+      if (selectedTickerRef.current === normalizedTicker) {
+        setLoadingProfile(true);
+      }
+      return null;
+    }
+
+    inFlightTickersRef.current.add(normalizedTicker);
+    if (selectedTickerRef.current === normalizedTicker) {
+      setLoadingProfile(true);
+    }
     setProfileError("");
     try {
-      const nextProfile = await getStockProfile(normalizedTicker);
-      setProfile(nextProfile);
-      if (addToList) {
-        setStocks((current) => upsertStock(current, nextProfile));
-      }
+      const lookup = addToList
+        ? await refreshStockProfile(normalizedTicker)
+        : await getStockProfile(normalizedTicker);
+      const nextProfile = await resolveProfileLookup(normalizedTicker, lookup, addToList);
       return nextProfile;
     } catch (error) {
-      setProfile(null);
       const message = error instanceof Error ? error.message : `Could not load ${normalizedTicker}.`;
-      setProfileError(message);
+      if (addToList) {
+        setStocks((current) => markStockError(current, normalizedTicker, message));
+      }
+      if (selectedTickerRef.current === normalizedTicker) {
+        setProfile(null);
+        setProfileError(message);
+      }
       return null;
     } finally {
-      setLoadingProfile(false);
+      inFlightTickersRef.current.delete(normalizedTicker);
+      if (selectedTickerRef.current === normalizedTicker) {
+        setLoadingProfile(false);
+      }
+    }
+  }
+
+  async function resolveProfileLookup(
+    ticker: string,
+    lookup: StockProfileLookup,
+    addToList: boolean
+  ): Promise<StockProfile | null> {
+    if (lookup.profile) {
+      applyLoadedProfile(ticker, lookup.profile, addToList);
+    }
+
+    if (lookup.status === "ready" && lookup.profile) {
+      return lookup.profile;
+    }
+
+    if (lookup.status === "failed") {
+      throw new Error(lookup.error ?? `Could not load ${ticker}.`);
+    }
+
+    const completed = await pollProfile(ticker);
+    if (completed.profile) {
+      applyLoadedProfile(ticker, completed.profile, addToList);
+      return completed.profile;
+    }
+
+    if (completed.status === "failed") {
+      throw new Error(completed.error ?? `Could not load ${ticker}.`);
+    }
+
+    throw new Error(`Market data for ${ticker} is still processing.`);
+  }
+
+  function applyLoadedProfile(ticker: string, nextProfile: StockProfile, addToList: boolean) {
+    if (selectedTickerRef.current === ticker) {
+      setProfile(nextProfile);
+    }
+    setRecentlyViewed((current) => upsertRecentStock(current, nextProfile));
+    if (addToList) {
+      setStocks((current) => upsertStock(current, nextProfile));
     }
   }
 
   function openTicker(ticker: string) {
     const normalizedTicker = ticker.toUpperCase();
+    selectTicker(normalizedTicker);
     setReport(null);
     loadProfile(normalizedTicker);
   }
 
   async function onAddStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canAddTicker || addingTicker) {
+    if (!canAddTicker) {
       return;
     }
 
-    setAddingTicker(true);
+    const ticker = normalizedTickerInput;
+    selectTicker(ticker);
     setReport(null);
-    const nextProfile = await loadProfile(normalizedTickerInput, true);
-    setAddingTicker(false);
-
-    if (nextProfile) {
-      setTickerInput("");
-      setAddFormOpen(false);
-    }
+    setProfile(null);
+    setProfileError("");
+    setTickerInput("");
+    void loadProfile(ticker, true);
   }
 
   return (
@@ -113,10 +206,10 @@ export function StockWorkspace() {
                   />
                   <button
                     type="submit"
-                    disabled={!canAddTicker || addingTicker || loadingProfile}
+                    disabled={!canAddTicker}
                     className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {addingTicker ? "Adding..." : "Add"}
+                    Add
                   </button>
                   <button
                     type="button"
@@ -138,7 +231,7 @@ export function StockWorkspace() {
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-right text-sm">
-            <Metric label="Tracked" value={String(watchlist.length)} />
+            <Metric label="Watchlist" value={String(stocks.length)} />
             <Metric label="Model" value="baseline-v0" />
             <Metric label="Reports" value={report ? "1" : "0"} />
           </div>
@@ -147,9 +240,12 @@ export function StockWorkspace() {
         <section className="grid gap-5 lg:grid-cols-[360px_1fr]">
           <aside className="space-y-4">
             <div className="rounded-lg border border-zinc-200 bg-panel p-4">
-              <h2 className="text-sm font-semibold text-ink">Tracked stocks</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-ink">Recently viewed</h2>
+                <span className="text-xs text-zinc-500">Top 10</span>
+              </div>
               <div className="mt-4 overflow-hidden rounded-md border border-zinc-200">
-                {stocks.map((stock) => (
+                {recentlyViewed.map((stock) => (
                   <button
                     key={stock.ticker}
                     onClick={() => openTicker(stock.ticker)}
@@ -167,9 +263,9 @@ export function StockWorkspace() {
                     </span>
                   </button>
                 ))}
-                {stocks.length === 0 ? (
+                {recentlyViewed.length === 0 ? (
                   <div className="bg-white px-3 py-3 text-sm text-zinc-500">
-                    Add a ticker to start tracking stocks.
+                    Open a ticker profile to build recent history.
                   </div>
                 ) : null}
               </div>
@@ -177,13 +273,27 @@ export function StockWorkspace() {
 
             <div className="rounded-lg border border-zinc-200 bg-panel p-4">
               <h2 className="text-sm font-semibold text-ink">Watchlist</h2>
-              <div className="mt-3 space-y-2">
-                {watchlist.map((stock) => (
-                  <div key={stock.ticker} className="flex items-center justify-between text-sm">
-                    <span className="font-medium">{stock.ticker}</span>
-                    <span className="rounded bg-zinc-100 px-2 py-1 text-xs">{stock.classification}</span>
-                  </div>
+              <div className="mt-3 overflow-hidden rounded-md border border-zinc-200">
+                {stocks.map((stock) => (
+                  <button
+                    key={stock.ticker}
+                    onClick={() => openTicker(stock.ticker)}
+                    className="flex w-full items-center justify-between border-b border-zinc-100 bg-white px-3 py-2 text-left text-sm last:border-b-0 hover:bg-zinc-50"
+                  >
+                    <span>
+                      <span className="block font-medium text-ink">{stock.ticker}</span>
+                      <span className="block truncate text-xs text-zinc-500">{stock.name}</span>
+                    </span>
+                    <span className={getStatusClassName(stock.status)}>
+                      {stock.status === "loading" ? "FETCHING" : stock.status === "error" ? "ERROR" : stock.classification}
+                    </span>
+                  </button>
                 ))}
+                {stocks.length === 0 ? (
+                  <div className="bg-white px-3 py-3 text-sm text-zinc-500">
+                    Add a ticker to save it to your watchlist.
+                  </div>
+                ) : null}
               </div>
             </div>
           </aside>
@@ -265,8 +375,8 @@ export function StockWorkspace() {
   );
 }
 
-function upsertStock(stocks: StockSummary[], stock: StockProfile): StockSummary[] {
-  const summary: StockSummary = {
+function toStockSummary(stock: StockProfile): StockSummary {
+  return {
     ticker: stock.ticker,
     name: stock.name,
     exchange: stock.exchange,
@@ -275,6 +385,13 @@ function upsertStock(stocks: StockSummary[], stock: StockProfile): StockSummary[
     changePercent: stock.changePercent,
     classification: stock.classification
   };
+}
+
+function upsertStock(stocks: WatchlistStock[], stock: StockProfile): WatchlistStock[] {
+  const summary: WatchlistStock = {
+    ...toStockSummary(stock),
+    status: "ready"
+  };
 
   const existingIndex = stocks.findIndex((item) => item.ticker === summary.ticker);
   if (existingIndex === -1) {
@@ -282,6 +399,79 @@ function upsertStock(stocks: StockSummary[], stock: StockProfile): StockSummary[
   }
 
   return stocks.map((item, index) => (index === existingIndex ? summary : item));
+}
+
+function upsertPendingStock(stocks: WatchlistStock[], ticker: string): WatchlistStock[] {
+  const pendingStock: WatchlistStock = {
+    ticker,
+    name: "Fetching profile...",
+    exchange: "",
+    sector: "",
+    price: 0,
+    changePercent: 0,
+    classification: "WATCH",
+    status: "loading"
+  };
+
+  const existingIndex = stocks.findIndex((item) => item.ticker === ticker);
+  if (existingIndex === -1) {
+    return [pendingStock, ...stocks];
+  }
+
+  return stocks.map((item, index) => (
+    index === existingIndex ? { ...item, status: "loading", error: undefined } : item
+  ));
+}
+
+function markStockError(stocks: WatchlistStock[], ticker: string, error: string): WatchlistStock[] {
+  return stocks.map((stock) => (
+    stock.ticker === ticker
+      ? {
+          ...stock,
+          name: stock.name === "Fetching profile..." ? "Profile unavailable" : stock.name,
+          status: "error",
+          error
+        }
+      : stock
+  ));
+}
+
+function upsertRecentStock(stocks: StockSummary[], stock: StockProfile): StockSummary[] {
+  const summary = toStockSummary(stock);
+  return [summary, ...stocks.filter((item) => item.ticker !== summary.ticker)].slice(0, 10);
+}
+
+async function pollProfile(ticker: string): Promise<StockProfileLookup> {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    await delay(1500);
+    const lookup = await getStockProfile(ticker);
+    if (lookup.status === "ready" || lookup.status === "failed") {
+      return lookup;
+    }
+  }
+
+  return {
+    ticker,
+    status: "refreshing"
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
+function getStatusClassName(status: WatchlistStock["status"]) {
+  if (status === "loading") {
+    return "rounded bg-sky-50 px-2 py-1 text-xs text-sky-800";
+  }
+
+  if (status === "error") {
+    return "rounded bg-red-50 px-2 py-1 text-xs text-red-800";
+  }
+
+  return "rounded bg-zinc-100 px-2 py-1 text-xs";
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

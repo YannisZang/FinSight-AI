@@ -87,3 +87,17 @@ CREATE TABLE IF NOT EXISTS market_data_cache (
   ticker TEXT PRIMARY KEY,
   fetched_at TIMESTAMPTZ NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS market_data_jobs (
+  id UUID PRIMARY KEY,
+  ticker TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS market_data_jobs_ticker_status_idx
+ON market_data_jobs (ticker, status, queued_at DESC);

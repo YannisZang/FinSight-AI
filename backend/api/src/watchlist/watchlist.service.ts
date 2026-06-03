@@ -12,7 +12,7 @@ export class WatchlistService {
       id: `watchlist-${ticker.toLowerCase()}`,
       ticker,
       addedAt: new Date().toISOString(),
-      stock: await this.stocksService.getProfile(ticker)
+      marketData: await this.stocksService.getProfile(ticker)
     })));
   }
 

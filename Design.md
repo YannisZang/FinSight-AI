@@ -1,171 +1,190 @@
-# AI Finance Intelligence Platform
+# AI Finance Intelligence Platform Design
 
 ## Goal
 
-A full-stack platform that collects public stock and financial data,
-classifies equities using machine learning,
-and generates AI-powered financial intelligence reports.
+FinSight AI is a full-stack stock intelligence platform for searching equities,
+loading stock profiles, tracking recently viewed and watched tickers, classifying
+stocks, and generating AI-style research reports.
 
-The platform focuses on:
-- financial data aggregation
-- stock intelligence profiles
-- ML-based stock classification
-- portfolio analysis
-- AI-generated research reports
+The current implementation prioritizes a responsive stock workflow: the frontend
+can add multiple tickers immediately, while slower market-data refresh work is
+queued through Redis and completed asynchronously by the backend process.
 
----
+## Current Tech Stack
 
-## Tech Stack
+- Frontend: Next.js, React, TypeScript, Tailwind CSS
+- Backend API: NestJS, TypeScript
+- Embedded market-data worker: TypeScript, Redis
+- ML/AI service: FastAPI, Python
+- Database: PostgreSQL
+- Job queue: Redis
+- Market data provider: Alpha Vantage
+- Local runtime: Docker Compose for PostgreSQL, Redis, optional backend, and optional ML service
 
-Frontend:
-- Next.js
-- TypeScript
-- Tailwind CSS
+## Project Structure
 
-Backend:
-- NestJS
-- TypeScript
-
-ML/AI service:
-- FastAPI
-- Python
-
-Database:
-- PostgreSQL
-
-Cache:
-- Redis
-
-Storage:
-- AWS S3
-
-Background Jobs:
-- Celery
-- Redis
-
-Machine Learning:
-- pandas
-- scikit-learn
-- xgboost
-
-LLM:
-- OpenAI API
-
-Deployment:
-- Docker Compose
-- AWS ECS
-- AWS RDS
-- AWS ElastiCache
-- AWS S3
-
----
-
-## Monorepo Structure
-
+```text
 frontend/
+  app/                 Next.js App Router layout, page, and global styles
+  components/          Stock workspace UI
+  lib/                 Frontend API client
 
 backend/
-    api/
-    ml-ai/
-    workers/
+  api/                 NestJS API and embedded market-data worker
+    src/config/        Project-root .env loader
+    src/database/      PostgreSQL connection and runtime table setup
+    src/market-data/   Alpha Vantage client
+    src/queue/         Redis queue producer
+    src/stocks/        Stock search, profile status, refresh, classify routes
+    src/watchlist/     Watchlist route stubs
+    src/workers/       Embedded Redis consumer for market-data jobs
+  ml-ai/               FastAPI ML/report service scaffold
+  workers/             Python Celery stubs reserved for future ML/report jobs
 
 packages/
-    shared/
+  shared/              Shared TypeScript package scaffold
 
 infra/
-    docker/
+  docker/              Docker Compose and PostgreSQL init SQL
+```
 
-docs/
+## Runtime Architecture
 
----
+```text
+Frontend
+  -> NestJS backend API
+    -> PostgreSQL for durable stock/profile/job data
+    -> Redis for transient market-data refresh jobs
+    -> Embedded TypeScript worker consumes Redis jobs
+      -> Alpha Vantage
+      -> PostgreSQL
 
-## Frontend Pages
+NestJS reports route
+  -> FastAPI ML/AI service when available
+  -> fallback mock report when ML service is unavailable
+```
 
-- Dashboard
-- Stock Search
-- Stock Detail
-- Watchlist
-- Portfolio Upload
+The backend API and market-data worker run in the same NestJS process. Redis is
+still used as a queue so API request handling stays fast and the frontend can
+poll job/profile status.
 
----
+## Market Data Flow
 
-## API Endpoints
+```text
+User adds or opens ticker
+  -> Frontend calls POST /stocks/{ticker}/refresh or GET /stocks/{ticker}/profile
+  -> API checks PostgreSQL cached profile data
+  -> If data is fresh, API returns status=ready with profile
+  -> If data is missing/stale, API creates market_data_jobs row
+  -> API pushes job payload to Redis list market-data:jobs
+  -> API returns queued/refreshing/stale status immediately
+  -> Frontend shows FETCHING and polls GET /stocks/{ticker}/profile
+  -> Embedded worker consumes Redis job
+  -> Worker fetches Alpha Vantage quote and overview data
+  -> Worker writes stocks, stock_prices, financial_metrics, market_data_cache
+  -> Worker marks market_data_jobs completed or failed
+  -> Frontend poll receives status=ready and renders profile
+```
 
-GET /health
+## Storage Responsibilities
 
-GET /stocks/{ticker}
+PostgreSQL stores durable state:
+- `stocks`
+- `stock_prices`
+- `financial_metrics`
+- `market_data_cache`
+- `market_data_jobs`
+- `watchlist_items`
+- `portfolios`
+- `portfolio_holdings`
+- `analysis_reports`
+- `ml_classifications`
 
-GET /stocks/{ticker}/profile
+Redis stores transient queue state:
+- `market-data:jobs`
 
-POST /stocks/classify
+The current Redis queue is simple and suitable for local/MVP use. It does not
+provide production-grade acknowledgments or automatic recovery for jobs popped
+from Redis before a process crash.
 
-POST /reports/generate
+Browser local storage stores:
+- recently viewed top 10 stock profiles
 
-POST /portfolio/upload
+Current frontend memory state stores:
+- watchlist entries added during the current session
 
-GET /watchlist
+## API Surface
 
-POST /watchlist
+- `GET /health`
+- `GET /stocks`
+- `GET /stocks/{ticker}`
+- `GET /stocks/{ticker}/profile`
+- `POST /stocks/{ticker}/refresh`
+- `POST /stocks/classify`
+- `POST /reports/generate`
+- `GET /watchlist`
+- `POST /watchlist`
+- `POST /portfolio/upload`
 
----
+Profile responses use a status wrapper:
 
-## Database Models
+```text
+ready       Fresh profile is available
+stale       Stale profile is returned while refresh is queued/running
+queued      Refresh job is queued and no profile is available yet
+refreshing  Refresh job is processing and no profile is available yet
+failed      Refresh failed
+```
 
-User
+## Frontend Behavior
 
-Stock
+The main page is a stock research workspace.
 
-StockPrice
+Implemented behavior:
+- Add ticker form
+- Watchlist panel with per-ticker `FETCHING`, `ERROR`, or classification state
+- Recently viewed top 10 list backed by browser local storage
+- Profile panel with price, metrics, ML classification, and AI report card
+- Multiple tickers can be added without waiting for previous Alpha Vantage fetches
+- Polling continues until profile data is ready or the refresh fails
 
-FinancialMetric
+## Local Runtime Options
 
-WatchlistItem
+Dockerized backend:
 
-Portfolio
+```bash
+docker compose -f infra/docker/docker-compose.yml up backend
+```
 
-PortfolioHolding
+This starts PostgreSQL, Redis, and the backend API container. The backend API
+contains the embedded market-data worker.
 
-AnalysisReport
+Local backend development:
 
-MLClassification
+```bash
+docker compose -f infra/docker/docker-compose.yml up postgres redis
+npm run dev:backend
+npm run dev:frontend
+```
 
----
+The backend reads the project-root `.env`. `ALPHA_VANTAGE_API_KEY` is required
+for market-data refreshes.
 
-## Background Tasks
+## Current Limitations
 
-fetch_market_data
+- Embedded worker processes Redis jobs serially.
+- Redis queue is a simple `LPUSH`/`BRPOP` list, not a durable acknowledged queue.
+- Watchlist is not yet persisted through the backend watchlist tables.
+- Stock classification is currently baseline/static.
+- Reports use FastAPI when available, otherwise the NestJS API returns fallback text.
+- Python Celery worker files are stubs reserved for future ML/report jobs.
 
-update_stock_features
+## Future Improvements
 
-classify_stocks
-
-generate_llm_report
-
-process_portfolio_upload
-
----
-
-## Phase 1 MVP
-
-- Stock Search
-- Stock Profile
-- ML Classification
-- AI Report Generation
-- Watchlist
-
----
-
-## Phase 2
-
-- Portfolio Analysis
-- News Intelligence
-- Earnings Analysis
-- Recommendation Engine
-
----
-
-## Phase 3
-
-- Real-time Streaming
-- Advanced ML Models
-- Multi-asset Support
+- Add worker concurrency with provider-aware rate limiting.
+- Replace simple Redis list with BullMQ or Redis Streams for retries and acknowledgments.
+- Persist frontend watchlist through `/watchlist`.
+- Move ML classification to the FastAPI pipeline.
+- Store generated reports in PostgreSQL and optional object storage.
+- Add portfolio upload parsing and holdings analysis.
+- Add production deployment targets such as AWS ECS, RDS, ElastiCache, and S3.

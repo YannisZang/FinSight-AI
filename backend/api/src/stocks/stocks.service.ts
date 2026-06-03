@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
 import {
-  AlphaVantageOverview,
-  AlphaVantageQuote,
   AlphaVantageService
 } from "../market-data/alpha-vantage.service";
+import { MarketDataQueueService } from "../queue/market-data-queue.service";
 
 export interface StockProfile {
   ticker: string;
@@ -24,6 +23,14 @@ export interface StockProfile {
   topFeatures: string[];
 }
 
+export interface StockProfileLookup {
+  ticker: string;
+  status: "ready" | "stale" | "queued" | "refreshing" | "failed";
+  profile?: StockProfile;
+  jobId?: string;
+  error?: string;
+}
+
 interface StockRow {
   id: string;
   ticker: string;
@@ -39,13 +46,21 @@ interface StockRow {
   fetched_at: Date | null;
 }
 
+interface MarketDataJobRow {
+  id: string;
+  ticker: string;
+  status: "queued" | "processing" | "completed" | "failed";
+  error: string | null;
+}
+
 @Injectable()
 export class StocksService {
   private readonly cacheTtlSeconds = Number(process.env.MARKET_DATA_CACHE_TTL_SECONDS ?? 900);
 
   constructor(
     private readonly db: DatabaseService,
-    private readonly alphaVantage: AlphaVantageService
+    private readonly alphaVantage: AlphaVantageService,
+    private readonly marketDataQueue: MarketDataQueueService
   ) {}
 
   async search(query?: string) {
@@ -74,37 +89,69 @@ export class StocksService {
     }
   }
 
-  async getProfile(ticker: string): Promise<StockProfile> {
+  async getProfile(ticker: string): Promise<StockProfileLookup> {
     const normalizedTicker = this.normalizeTicker(ticker);
     const cached = await this.findCachedProfile(normalizedTicker);
 
     if (cached && this.isFresh(cached.fetched_at)) {
-      return this.toProfile(cached);
+      return {
+        ticker: normalizedTicker,
+        status: "ready",
+        profile: this.toProfile(cached)
+      };
     }
 
-    try {
-      await this.refreshFromProvider(normalizedTicker);
-      const refreshed = await this.findCachedProfile(normalizedTicker);
-      if (refreshed) {
-        return this.toProfile(refreshed);
-      }
-    } catch (error) {
-      if (cached) {
-        return this.toProfile(cached);
-      }
-
-      if (error instanceof ServiceUnavailableException) {
-        throw error;
-      }
-
-      throw new ServiceUnavailableException(`Unable to refresh market data for ${normalizedTicker}`);
+    const activeJob = await this.findActiveJob(normalizedTicker);
+    if (activeJob) {
+      return this.toProfileLookup(normalizedTicker, activeJob, cached);
     }
 
-    throw new NotFoundException(`Unknown ticker ${normalizedTicker}`);
+    const failedJob = await this.findLatestFailedJob(normalizedTicker);
+    if (failedJob) {
+      return this.toProfileLookup(normalizedTicker, failedJob, cached);
+    }
+
+    const job = await this.enqueueRefresh(normalizedTicker);
+    return this.toProfileLookup(normalizedTicker, job, cached);
+  }
+
+  async refreshProfile(ticker: string): Promise<StockProfileLookup> {
+    const normalizedTicker = this.normalizeTicker(ticker);
+    const cached = await this.findCachedProfile(normalizedTicker);
+    const job = await this.enqueueRefresh(normalizedTicker);
+    return this.toProfileLookup(normalizedTicker, job, cached);
+  }
+
+  private toProfileLookup(
+    ticker: string,
+    job: MarketDataJobRow,
+    cached: StockRow | null
+  ): StockProfileLookup {
+    if (cached) {
+      return {
+        ticker,
+        status: job.status === "failed" ? "failed" : "stale",
+        profile: this.toProfile(cached),
+        jobId: job.id,
+        error: job.error ?? undefined
+      };
+    }
+
+    return {
+      ticker,
+      status: this.toLookupStatus(job.status),
+      jobId: job.id,
+      error: job.error ?? undefined
+    };
   }
 
   async classify(ticker: string) {
-    const stock = await this.getProfile(ticker);
+    const result = await this.getProfile(ticker);
+    if (!result.profile) {
+      throw new ServiceUnavailableException(`Market data for ${result.ticker} is ${result.status}`);
+    }
+
+    const stock = result.profile;
     return {
       ticker: stock.ticker,
       label: stock.classification,
@@ -113,23 +160,6 @@ export class StocksService {
       topFeatures: stock.topFeatures,
       classifiedAt: new Date().toISOString()
     };
-  }
-
-  private async refreshFromProvider(ticker: string) {
-    const quote = await this.alphaVantage.getQuote(ticker);
-    await delay(1100);
-    const overview = await this.alphaVantage.getOverview(ticker);
-
-    const stockId = await this.upsertStock({
-      ticker,
-      name: overview.name,
-      exchange: overview.exchange,
-      sector: overview.sector
-    });
-
-    await this.upsertQuote(stockId, quote);
-    await this.upsertMetrics(stockId, quote.tradingDay, overview);
-    await this.markFetched(ticker);
   }
 
   private async searchCached(query?: string): Promise<StockRow[]> {
@@ -260,73 +290,70 @@ export class StocksService {
     return result.rows[0].id;
   }
 
-  private async upsertQuote(stockId: string, quote: AlphaVantageQuote) {
-    const openPrice =
-      quote.changePercent === -100 ? null : quote.price / (1 + quote.changePercent / 100);
+  private async enqueueRefresh(ticker: string): Promise<MarketDataJobRow> {
+    const existing = await this.findActiveJob(ticker);
+    if (existing) {
+      return existing;
+    }
 
-    await this.db.query(
+    const result = await this.db.query<MarketDataJobRow>(
       `
-      INSERT INTO stock_prices (
-        id,
-        stock_id,
-        price_date,
-        open_price,
-        close_price,
-        volume
-      )
-      VALUES ($1, $2, $3, $4, $5, $6)
-      ON CONFLICT (stock_id, price_date) DO UPDATE
-      SET
-        open_price = EXCLUDED.open_price,
-        close_price = EXCLUDED.close_price,
-        volume = EXCLUDED.volume
+      INSERT INTO market_data_jobs (id, ticker, status)
+      VALUES ($1, $2, 'queued')
+      RETURNING id, ticker, status, error
       `,
-      [randomUUID(), stockId, quote.tradingDay, openPrice, quote.price, quote.volume]
+      [randomUUID(), ticker]
     );
+    const job = result.rows[0];
+
+    await this.marketDataQueue.enqueue({
+      jobId: job.id,
+      ticker
+    });
+
+    return job;
   }
 
-  private async upsertMetrics(stockId: string, periodEnd: string, overview: AlphaVantageOverview) {
-    await this.db.query(
+  private async findActiveJob(ticker: string): Promise<MarketDataJobRow | null> {
+    const result = await this.db.query<MarketDataJobRow>(
       `
-      INSERT INTO financial_metrics (
-        id,
-        stock_id,
-        period_end,
-        revenue,
-        gross_margin,
-        pe_ratio,
-        market_cap
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
-      ON CONFLICT (stock_id, period_end) DO UPDATE
-      SET
-        revenue = EXCLUDED.revenue,
-        gross_margin = EXCLUDED.gross_margin,
-        pe_ratio = EXCLUDED.pe_ratio,
-        market_cap = EXCLUDED.market_cap
-      `,
-      [
-        randomUUID(),
-        stockId,
-        periodEnd,
-        overview.revenue,
-        overview.grossMargin,
-        overview.peRatio,
-        overview.marketCap
-      ]
-    );
-  }
-
-  private async markFetched(ticker: string) {
-    await this.db.query(
-      `
-      INSERT INTO market_data_cache (ticker, fetched_at)
-      VALUES ($1, now())
-      ON CONFLICT (ticker) DO UPDATE
-      SET fetched_at = EXCLUDED.fetched_at
+      SELECT id, ticker, status, error
+      FROM market_data_jobs
+      WHERE ticker = $1 AND status IN ('queued', 'processing')
+      ORDER BY queued_at DESC
+      LIMIT 1
       `,
       [ticker]
     );
+
+    return result.rows[0] ?? null;
+  }
+
+  private async findLatestFailedJob(ticker: string): Promise<MarketDataJobRow | null> {
+    const result = await this.db.query<MarketDataJobRow>(
+      `
+      SELECT id, ticker, status, error
+      FROM market_data_jobs
+      WHERE ticker = $1 AND status = 'failed'
+      ORDER BY queued_at DESC
+      LIMIT 1
+      `,
+      [ticker]
+    );
+
+    return result.rows[0] ?? null;
+  }
+
+  private toLookupStatus(status: MarketDataJobRow["status"]): StockProfileLookup["status"] {
+    if (status === "processing") {
+      return "refreshing";
+    }
+
+    if (status === "completed") {
+      return "ready";
+    }
+
+    return status;
   }
 
   private isFresh(fetchedAt: Date | null): boolean {
@@ -398,10 +425,4 @@ export class StocksService {
       classification: "HOLD" as const
     };
   };
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }

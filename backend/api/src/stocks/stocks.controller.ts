@@ -20,6 +20,11 @@ export class StocksController {
     return this.stocksService.getProfile(ticker);
   }
 
+  @Post(":ticker/refresh")
+  refreshProfile(@Param("ticker") ticker: string) {
+    return this.stocksService.refreshProfile(ticker);
+  }
+
   @Post("classify")
   classify(@Body("ticker") ticker: string) {
     return this.stocksService.classify(ticker);

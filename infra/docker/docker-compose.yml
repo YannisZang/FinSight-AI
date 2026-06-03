@@ -16,7 +16,7 @@ services:
     ports:
       - "6379:6379"
 
-  api:
+  backend:
     build:
       context: ../..
       dockerfile: backend/api/Dockerfile
@@ -31,21 +31,15 @@ services:
     depends_on:
       - postgres
       - redis
-      - ml-ai
 
   ml-ai:
     build:
       context: ../..
       dockerfile: backend/ml-ai/Dockerfile
     environment:
-      DATABASE_URL: postgresql://finance:finance@postgres:5432/finance
-      REDIS_URL: redis://redis:6379/0
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "8000:8000"
-    depends_on:
-      - postgres
-      - redis
 
 volumes:
   postgres-data:
