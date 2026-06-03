@@ -16,6 +16,18 @@ A full-stack finance intelligence platform for stock search, stock profiles, ML 
 
 ```text
 frontend/              Next.js web app
+  app/                 App Router pages, layout, and global styles
+    layout.tsx         Root HTML shell and metadata
+    page.tsx           Main stock intelligence workspace page
+    globals.css        Tailwind layers and global theme styles
+  components/          Reusable React UI components
+    stock-workspace.tsx
+  lib/                 Frontend API client utilities
+    api.ts
+  next.config.mjs      Next.js configuration
+  tailwind.config.ts   Tailwind CSS configuration
+  postcss.config.js    PostCSS configuration
+  tsconfig.json        Frontend TypeScript configuration
 backend/
   api/                 NestJS API gateway
   ml-ai/               FastAPI ML/AI service
@@ -33,12 +45,6 @@ Install Node dependencies from the project root:
 
 ```bash
 npm install
-```
-
-Copy environment variables:
-
-```bash
-cp .env.example .env
 ```
 
 Set `ALPHA_VANTAGE_API_KEY` in `.env` before using stock search or profile routes.
