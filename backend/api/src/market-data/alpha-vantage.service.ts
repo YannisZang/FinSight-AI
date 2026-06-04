@@ -8,7 +8,12 @@ export interface AlphaVantageSearchMatch {
 
 export interface AlphaVantageQuote {
   ticker: string;
+  open: number;
+  high: number;
+  low: number;
   price: number;
+  previousClose: number;
+  change: number;
   changePercent: number;
   tradingDay: string;
   volume: number | null;
@@ -20,9 +25,47 @@ export interface AlphaVantageOverview {
   exchange: string;
   sector: string;
   marketCap: number;
+  ebitda: number;
   peRatio: number;
+  pegRatio: number;
+  bookValue: number;
+  dividendPerShare: number;
   revenue: number | null;
+  grossProfit: number | null;
   grossMargin: number;
+  eps: number;
+  revenuePerShareTtm: number;
+  dividendYield: number;
+  dilutedEpsTtm: number;
+  beta: number;
+  profitMargin: number;
+  operatingMargin: number;
+  returnOnEquity: number;
+  returnOnAssets: number;
+  quarterlyRevenueGrowth: number;
+  quarterlyEarningsGrowth: number;
+  analystTargetPrice: number;
+  analystRatingStrongBuy: number;
+  analystRatingBuy: number;
+  analystRatingHold: number;
+  analystRatingSell: number;
+  analystRatingStrongSell: number;
+  trailingPe: number;
+  forwardPe: number;
+  priceToSalesRatioTtm: number;
+  priceToBookRatio: number;
+  evToRevenue: number;
+  evToEbitda: number;
+  week52High: number;
+  week52Low: number;
+  movingAverage50Day: number;
+  movingAverage200Day: number;
+  sharesOutstanding: number | null;
+  sharesFloat: number | null;
+  percentInsiders: number;
+  percentInstitutions: number;
+  dividendDate: string | null;
+  exDividendDate: string | null;
 }
 
 @Injectable()
@@ -63,7 +106,12 @@ export class AlphaVantageService {
 
     return {
       ticker: (quote["01. symbol"] ?? ticker).toUpperCase(),
+      open: parseNumber(quote["02. open"]),
+      high: parseNumber(quote["03. high"]),
+      low: parseNumber(quote["04. low"]),
       price: parseNumber(quote["05. price"]),
+      previousClose: parseNumber(quote["08. previous close"]),
+      change: parseNumber(quote["09. change"]),
       changePercent: parsePercent(quote["10. change percent"]),
       tradingDay: quote["07. latest trading day"] ?? new Date().toISOString().slice(0, 10),
       volume: parseNullableNumber(quote["06. volume"])
@@ -91,9 +139,47 @@ export class AlphaVantageService {
       exchange: data.Exchange || "Unknown",
       sector: data.Sector || "Unknown",
       marketCap: parseNumber(data.MarketCapitalization),
+      ebitda: parseNumber(data.EBITDA),
       peRatio: parseNumber(data.PERatio),
+      pegRatio: parseNumber(data.PEGRatio),
+      bookValue: parseNumber(data.BookValue),
+      dividendPerShare: parseNumber(data.DividendPerShare),
       revenue,
-      grossMargin
+      grossProfit,
+      grossMargin,
+      eps: parseNumber(data.EPS),
+      revenuePerShareTtm: parseNumber(data.RevenuePerShareTTM),
+      dividendYield: parseNumber(data.DividendYield),
+      dilutedEpsTtm: parseNumber(data.DilutedEPSTTM),
+      beta: parseNumber(data.Beta),
+      profitMargin: parseNumber(data.ProfitMargin),
+      operatingMargin: parseNumber(data.OperatingMarginTTM),
+      returnOnEquity: parseNumber(data.ReturnOnEquityTTM),
+      returnOnAssets: parseNumber(data.ReturnOnAssetsTTM),
+      quarterlyRevenueGrowth: parseNumber(data.QuarterlyRevenueGrowthYOY),
+      quarterlyEarningsGrowth: parseNumber(data.QuarterlyEarningsGrowthYOY),
+      analystTargetPrice: parseNumber(data.AnalystTargetPrice),
+      analystRatingStrongBuy: parseNumber(data.AnalystRatingStrongBuy),
+      analystRatingBuy: parseNumber(data.AnalystRatingBuy),
+      analystRatingHold: parseNumber(data.AnalystRatingHold),
+      analystRatingSell: parseNumber(data.AnalystRatingSell),
+      analystRatingStrongSell: parseNumber(data.AnalystRatingStrongSell),
+      trailingPe: parseNumber(data.TrailingPE),
+      forwardPe: parseNumber(data.ForwardPE),
+      priceToSalesRatioTtm: parseNumber(data.PriceToSalesRatioTTM),
+      priceToBookRatio: parseNumber(data.PriceToBookRatio),
+      evToRevenue: parseNumber(data.EVToRevenue),
+      evToEbitda: parseNumber(data.EVToEBITDA),
+      week52High: parseNumber(data["52WeekHigh"]),
+      week52Low: parseNumber(data["52WeekLow"]),
+      movingAverage50Day: parseNumber(data["50DayMovingAverage"]),
+      movingAverage200Day: parseNumber(data["200DayMovingAverage"]),
+      sharesOutstanding: parseNullableNumber(data.SharesOutstanding),
+      sharesFloat: parseNullableNumber(data.SharesFloat),
+      percentInsiders: parseNumber(data.PercentInsiders),
+      percentInstitutions: parseNumber(data.PercentInstitutions),
+      dividendDate: parseDate(data.DividendDate),
+      exDividendDate: parseDate(data.ExDividendDate)
     };
   }
 
@@ -138,4 +224,13 @@ function parseNullableNumber(value: string | undefined): number | null {
 
 function parsePercent(value: string | undefined): number {
   return parseNumber(value?.replace("%", ""));
+}
+
+function parseDate(value: string | undefined): string | null {
+  if (!value || value === "None") {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : value;
 }

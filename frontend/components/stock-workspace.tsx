@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import {
   AnalysisReport,
   StockProfile,
@@ -24,6 +24,23 @@ function formatLargeNumber(value: number) {
     notation: "compact",
     maximumFractionDigits: 1
   }).format(value);
+}
+
+function formatSignedCurrency(value: number) {
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${formatCurrency(value)}`;
+}
+
+function formatPercent(value: number) {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+function formatReportedPercent(value: number) {
+  return `${value.toFixed(1)}%`;
+}
+
+function formatDate(value: string | null) {
+  return value ?? "N/A";
 }
 
 type WatchlistStock = StockSummary & {
@@ -311,6 +328,9 @@ export function StockWorkspace() {
                       <p className="text-sm text-zinc-500">{profile.exchange} / {profile.sector}</p>
                       <h2 className="mt-1 text-2xl font-semibold">{profile.ticker} · {profile.name}</h2>
                       <p className="mt-2 text-3xl font-semibold">{formatCurrency(profile.price)}</p>
+                      <p className={profile.changePercent >= 0 ? "mt-1 text-sm text-emerald-700" : "mt-1 text-sm text-red-700"}>
+                        {formatSignedCurrency(profile.changeAmount ?? 0)} ({profile.changePercent.toFixed(2)}%)
+                      </p>
                     </div>
                     <button
                       onClick={onGenerateReport}
@@ -321,11 +341,63 @@ export function StockWorkspace() {
                     </button>
                   </div>
 
-                  <div className="mt-6 grid gap-3 md:grid-cols-4">
-                    <Metric label="Market cap" value={formatLargeNumber(profile.marketCap)} />
-                    <Metric label="P/E ratio" value={profile.peRatio.toFixed(1)} />
-                    <Metric label="Revenue growth" value={`${(profile.revenueGrowth * 100).toFixed(1)}%`} />
-                    <Metric label="Gross margin" value={`${(profile.grossMargin * 100).toFixed(1)}%`} />
+                  <div className="mt-6 space-y-6">
+                    <ProfileSection title="Quote data">
+                      <Metric label="Trading day" value={formatDate(profile.priceDate ?? null)} />
+                      <Metric label="Open" value={formatCurrency(profile.openPrice ?? 0)} />
+                      <Metric label="High" value={formatCurrency(profile.highPrice ?? 0)} />
+                      <Metric label="Low" value={formatCurrency(profile.lowPrice ?? 0)} />
+                      <Metric label="Latest price" value={formatCurrency(profile.price)} />
+                      <Metric label="Previous close" value={formatCurrency(profile.previousClose ?? 0)} />
+                      <Metric label="Change" value={formatSignedCurrency(profile.changeAmount ?? 0)} />
+                      <Metric label="Change %" value={`${profile.changePercent.toFixed(2)}%`} />
+                      <Metric label="Volume" value={formatLargeNumber(profile.volume ?? 0)} />
+                    </ProfileSection>
+
+                    <ProfileSection title="Company overview">
+                      <Metric label="Market cap" value={formatLargeNumber(profile.marketCap)} />
+                      <Metric label="EBITDA" value={formatLargeNumber(profile.ebitda)} />
+                      <Metric label="P/E ratio" value={profile.peRatio.toFixed(1)} />
+                      <Metric label="PEG ratio" value={profile.pegRatio.toFixed(2)} />
+                      <Metric label="Book value" value={profile.bookValue.toFixed(2)} />
+                      <Metric label="Revenue growth" value={formatPercent(profile.revenueGrowth)} />
+                      <Metric label="Gross margin" value={formatPercent(profile.grossMargin)} />
+                      <Metric label="Revenue TTM" value={formatLargeNumber(profile.revenue)} />
+                      <Metric label="Gross profit TTM" value={formatLargeNumber(profile.grossProfit)} />
+                      <Metric label="EPS" value={profile.eps.toFixed(2)} />
+                      <Metric label="Diluted EPS" value={profile.dilutedEpsTtm.toFixed(2)} />
+                      <Metric label="Revenue / share" value={profile.revenuePerShareTtm.toFixed(2)} />
+                      <Metric label="Dividend / share" value={profile.dividendPerShare.toFixed(2)} />
+                      <Metric label="Dividend yield" value={formatPercent(profile.dividendYield)} />
+                      <Metric label="Beta" value={profile.beta.toFixed(2)} />
+                      <Metric label="Profit margin" value={formatPercent(profile.profitMargin)} />
+                      <Metric label="Operating margin" value={formatPercent(profile.operatingMargin)} />
+                      <Metric label="ROE" value={formatPercent(profile.returnOnEquity)} />
+                      <Metric label="ROA" value={formatPercent(profile.returnOnAssets)} />
+                      <Metric label="EPS growth" value={formatPercent(profile.quarterlyEarningsGrowth)} />
+                      <Metric label="Target price" value={formatCurrency(profile.analystTargetPrice)} />
+                      <Metric label="Strong buy" value={String(profile.analystRatingStrongBuy)} />
+                      <Metric label="Buy" value={String(profile.analystRatingBuy)} />
+                      <Metric label="Hold" value={String(profile.analystRatingHold)} />
+                      <Metric label="Sell" value={String(profile.analystRatingSell)} />
+                      <Metric label="Strong sell" value={String(profile.analystRatingStrongSell)} />
+                      <Metric label="Trailing P/E" value={profile.trailingPe.toFixed(2)} />
+                      <Metric label="Forward P/E" value={profile.forwardPe.toFixed(2)} />
+                      <Metric label="P/S TTM" value={profile.priceToSalesRatioTtm.toFixed(2)} />
+                      <Metric label="P/B" value={profile.priceToBookRatio.toFixed(2)} />
+                      <Metric label="EV / revenue" value={profile.evToRevenue.toFixed(2)} />
+                      <Metric label="EV / EBITDA" value={profile.evToEbitda.toFixed(2)} />
+                      <Metric label="52W high" value={formatCurrency(profile.week52High)} />
+                      <Metric label="52W low" value={formatCurrency(profile.week52Low)} />
+                      <Metric label="50D avg" value={formatCurrency(profile.movingAverage50Day)} />
+                      <Metric label="200D avg" value={formatCurrency(profile.movingAverage200Day)} />
+                      <Metric label="Shares out" value={formatLargeNumber(profile.sharesOutstanding)} />
+                      <Metric label="Share float" value={formatLargeNumber(profile.sharesFloat)} />
+                      <Metric label="Insiders" value={formatReportedPercent(profile.percentInsiders)} />
+                      <Metric label="Institutions" value={formatReportedPercent(profile.percentInstitutions)} />
+                      <Metric label="Dividend date" value={formatDate(profile.dividendDate)} />
+                      <Metric label="Ex-dividend" value={formatDate(profile.exDividendDate)} />
+                    </ProfileSection>
                   </div>
                 </div>
 
@@ -348,16 +420,24 @@ export function StockWorkspace() {
                   </div>
 
                   <div className="rounded-lg border border-zinc-200 bg-panel p-5">
-                    <h3 className="text-base font-semibold">AI report</h3>
+                    <h3 className="text-base font-semibold">Investment suggestion</h3>
                     {report ? (
                       <div className="mt-4 space-y-4 text-sm text-zinc-700">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-3xl font-semibold text-ink">{report.recommendation}</span>
+                          <span className="rounded bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-700">
+                            {(report.confidence * 100).toFixed(0)}% confidence
+                          </span>
+                        </div>
                         <p>{report.summary}</p>
+                        <ReportList title="Rationale" items={report.rationale} />
                         <ReportList title="Risks" items={report.risks} />
                         <ReportList title="Catalysts" items={report.catalysts} />
+                        <p className="text-xs text-zinc-500">{report.disclaimer}</p>
                       </div>
                     ) : (
                       <p className="mt-4 text-sm text-zinc-500">
-                        Generate a report to create a structured research summary for {profile.ticker}.
+                        Generate a suggestion from quote data and company overview for {profile.ticker}.
                       </p>
                     )}
                   </div>
@@ -472,6 +552,15 @@ function getStatusClassName(status: WatchlistStock["status"]) {
   }
 
   return "rounded bg-zinc-100 px-2 py-1 text-xs";
+}
+
+function ProfileSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+      <div className="grid gap-3 md:grid-cols-4">{children}</div>
+    </section>
+  );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

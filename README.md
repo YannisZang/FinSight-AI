@@ -1,13 +1,14 @@
 # AI Finance Intelligence Platform
 
-A full-stack finance intelligence platform for stock search, stock profiles, ML classification, watchlists, portfolio upload, and AI-generated research reports.
+A full-stack finance intelligence platform for stock search, stock profiles, ML classification, watchlists, portfolio upload, and LLM-generated investment suggestions.
 
 ## Tech Stack
 
 - Frontend: Next.js, TypeScript, Tailwind CSS
 - API Gateway: NestJS, TypeScript
 - Embedded market data worker: Node.js, TypeScript, Redis
-- ML/AI Service: FastAPI, Python
+- LLM suggestions: OpenAI API called from the NestJS backend
+- ML Service: FastAPI, Python
 - Database: PostgreSQL
 - Cache and job broker: Redis
 - File storage: AWS S3
@@ -38,8 +39,7 @@ backend/
     src/stocks/        Stock search, profile status, refresh, and classify routes
     src/watchlist/     Watchlist route stubs
     src/workers/       Embedded Redis consumer that fetches and persists market data
-  ml-ai/               FastAPI ML/AI service
-  workers/             Python Celery stubs reserved for ML/report jobs
+  ml-ai/               FastAPI ML service
 packages/
   shared/              Shared TypeScript types
 infra/
@@ -61,6 +61,12 @@ profiles enqueue Redis jobs for the backend's embedded market data worker, which
 fetches Alpha Vantage data asynchronously, persists it in PostgreSQL, and updates
 `market_data_cache`.
 
+Set `OPENAI_API_KEY` to enable LLM investment suggestions from `/reports/generate`.
+`OPENAI_MODEL` is optional and defaults to `gpt-4o-mini`. Use an API model ID
+such as `gpt-4o-mini`; ChatGPT display names are not valid API model IDs. If no
+OpenAI key is configured, the API returns a deterministic fallback from the cached
+stock profile.
+
 ## Market Data Flow
 
 ```text
@@ -78,6 +84,22 @@ Frontend add/open ticker
 - Redis is the transient job queue for market data refresh work.
 - Alpha Vantage is called by the backend's embedded TypeScript worker for profile refreshes.
 - The frontend can add multiple tickers without waiting for each provider fetch to finish.
+- Successful ticker refreshes are cached for `MARKET_DATA_CACHE_TTL_SECONDS`, defaulting to 900 seconds.
+
+## LLM Suggestion Flow
+
+```text
+Frontend generate suggestion
+  -> POST /reports/generate
+  -> API loads cached stock quote and company overview profile
+  -> API calls OpenAI when OPENAI_API_KEY is configured
+  -> API returns recommendation, confidence, summary, rationale, risks, and catalysts
+  -> Frontend renders the investment suggestion card
+```
+
+Python is reserved for ML model work. The LLM suggestion path runs in the NestJS
+backend because it uses already-cached application data and does not require ML
+training or inference.
 
 ## Run Commands
 
@@ -122,7 +144,7 @@ Start only the backend API gateway:
 npm run dev:api
 ```
 
-Start the FastAPI ML/AI service:
+Start the FastAPI ML service:
 
 ```bash
 cd backend/ml-ai
@@ -143,8 +165,8 @@ npm run build
 - Frontend: `http://localhost:3000`
 - API Gateway: `http://localhost:3001`
 - API health: `http://localhost:3001/health`
-- ML/AI service: `http://localhost:8000`
-- ML/AI health: `http://localhost:8000/health`
+- ML service: `http://localhost:8000`
+- ML health: `http://localhost:8000/health`
 
 ## MVP Endpoints
 

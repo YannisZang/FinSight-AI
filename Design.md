@@ -4,7 +4,7 @@
 
 FinSight AI is a full-stack stock intelligence platform for searching equities,
 loading stock profiles, tracking recently viewed and watched tickers, classifying
-stocks, and generating AI-style research reports.
+stocks, and generating LLM-based investment suggestions.
 
 The current implementation prioritizes a responsive stock workflow: the frontend
 can add multiple tickers immediately, while slower market-data refresh work is
@@ -15,7 +15,8 @@ queued through Redis and completed asynchronously by the backend process.
 - Frontend: Next.js, React, TypeScript, Tailwind CSS
 - Backend API: NestJS, TypeScript
 - Embedded market-data worker: TypeScript, Redis
-- ML/AI service: FastAPI, Python
+- LLM suggestions: OpenAI API called from NestJS
+- ML service: FastAPI, Python
 - Database: PostgreSQL
 - Job queue: Redis
 - Market data provider: Alpha Vantage
@@ -38,8 +39,7 @@ backend/
     src/stocks/        Stock search, profile status, refresh, classify routes
     src/watchlist/     Watchlist route stubs
     src/workers/       Embedded Redis consumer for market-data jobs
-  ml-ai/               FastAPI ML/report service scaffold
-  workers/             Python Celery stubs reserved for future ML/report jobs
+  ml-ai/               FastAPI ML service scaffold
 
 packages/
   shared/              Shared TypeScript package scaffold
@@ -60,8 +60,8 @@ Frontend
       -> PostgreSQL
 
 NestJS reports route
-  -> FastAPI ML/AI service when available
-  -> fallback mock report when ML service is unavailable
+  -> OpenAI API when OPENAI_API_KEY is configured
+  -> deterministic cached-data fallback when OpenAI is unavailable
 ```
 
 The backend API and market-data worker run in the same NestJS process. Redis is
@@ -85,6 +85,29 @@ User adds or opens ticker
   -> Worker marks market_data_jobs completed or failed
   -> Frontend poll receives status=ready and renders profile
 ```
+
+Successful profile fetches are cached through `market_data_cache.fetched_at`.
+`MARKET_DATA_CACHE_TTL_SECONDS` controls freshness and defaults to 900 seconds.
+Both profile lookup and refresh endpoints return cached data instead of
+enqueueing another provider fetch while the profile is fresh.
+
+## LLM Suggestion Flow
+
+```text
+User requests investment suggestion
+  -> Frontend calls POST /reports/generate
+  -> NestJS loads cached stock quote and overview profile
+  -> NestJS sends the structured stock profile to OpenAI when OPENAI_API_KEY is set
+  -> OpenAI returns structured recommendation JSON
+  -> NestJS validates/normalizes recommendation, confidence, rationale, risks, catalysts
+  -> Frontend renders the investment suggestion card
+```
+
+If `OPENAI_API_KEY` is not configured or OpenAI is unavailable, the backend
+returns a deterministic fallback based on the cached profile. Python is reserved
+for ML model work, not LLM report generation. `OPENAI_MODEL` must be an API
+model ID such as `gpt-4o-mini`; invalid display-style names fall back to the
+default model.
 
 ## Storage Responsibilities
 
@@ -144,7 +167,8 @@ Implemented behavior:
 - Add ticker form
 - Watchlist panel with per-ticker `FETCHING`, `ERROR`, or classification state
 - Recently viewed top 10 list backed by browser local storage
-- Profile panel with price, metrics, ML classification, and AI report card
+- Profile panel with separate quote data and company overview sections
+- Investment suggestion card with recommendation, confidence, rationale, risks, and catalysts
 - Multiple tickers can be added without waiting for previous Alpha Vantage fetches
 - Polling continues until profile data is ready or the refresh fails
 
@@ -176,8 +200,8 @@ for market-data refreshes.
 - Redis queue is a simple `LPUSH`/`BRPOP` list, not a durable acknowledged queue.
 - Watchlist is not yet persisted through the backend watchlist tables.
 - Stock classification is currently baseline/static.
-- Reports use FastAPI when available, otherwise the NestJS API returns fallback text.
-- Python Celery worker files are stubs reserved for future ML/report jobs.
+- LLM suggestions use a direct OpenAI HTTP call from NestJS instead of the OpenAI SDK.
+- Generated suggestions are not yet persisted in `analysis_reports`.
 
 ## Future Improvements
 

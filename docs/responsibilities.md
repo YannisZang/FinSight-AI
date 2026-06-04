@@ -33,44 +33,26 @@ Responsibilities:
 - Own application routes such as stocks, reports, watchlist, portfolio, and health.
 - Read and write application data in PostgreSQL.
 - Use Redis for cache when data becomes expensive or frequently requested.
-- Call the FastAPI ML/AI service for classification and report generation.
+- Call the FastAPI ML service for classification when model inference is implemented.
+- Generate LLM investment suggestions from cached stock data through the OpenAI API.
 - Coordinate S3 uploads for portfolio files and generated report artifacts.
 
 The API gateway should be the boundary between the frontend and backend systems.
 
-## ML/AI Service
+## ML Service
 
 Path: `backend/ml-ai/`
 
-The ML/AI service owns model and AI-specific logic.
+The ML service owns model-specific logic.
 
 Responsibilities:
 
 - Build feature vectors from stock prices and financial metrics.
 - Run ML classification models.
 - Return classification labels, confidence scores, model versions, and important features.
-- Generate structured AI research reports.
-- Integrate with OpenAI API when report generation moves beyond the scaffold.
 - Keep model pipelines separate from the API gateway.
 
 This service should not own frontend-specific response formatting.
-
-## Workers
-
-Path: `backend/workers/`
-
-Workers run slow or scheduled jobs outside the request path.
-
-Responsibilities:
-
-- Fetch market data from public financial data providers.
-- Update stock features used by ML models.
-- Run scheduled stock classification jobs.
-- Generate LLM reports asynchronously.
-- Process uploaded portfolio CSV files.
-- Store long-running job output in PostgreSQL and S3.
-
-Workers use Redis as the Celery broker.
 
 ## Shared Package
 
@@ -137,7 +119,7 @@ Redis supports fast temporary data access.
 Owns:
 
 - API cache entries
-- Celery broker messages
+- Market-data refresh queue messages
 - Optional job result state
 - Future real-time or streaming support
 
@@ -164,11 +146,10 @@ Typical report generation flow:
 
 1. User requests a report from the frontend.
 2. Frontend sends the request to the API gateway.
-3. API gateway calls the FastAPI ML/AI service or enqueues a worker job.
-4. ML/AI service generates the report.
-5. Report metadata is saved in PostgreSQL.
-6. Larger report artifacts can be saved in S3.
-7. Frontend displays the completed report.
+3. API gateway loads cached quote and company overview data from PostgreSQL.
+4. API gateway calls OpenAI when `OPENAI_API_KEY` is configured.
+5. API gateway returns a structured investment suggestion, or a deterministic fallback.
+6. Frontend displays the completed suggestion.
 
 ## Ownership Rule
 
@@ -177,7 +158,7 @@ Use this rule when deciding where new code belongs:
 - User interface code goes in `frontend/`.
 - Public API routes and application orchestration go in `backend/api/`.
 - Model, feature engineering, and AI generation code goes in `backend/ml-ai/`.
-- Slow background work goes in `backend/workers/`.
+- Market-data background work goes in `backend/api/src/workers/`.
 - Shared TypeScript contracts go in `packages/shared/`.
 - Local or cloud infrastructure config goes in `infra/`.
 - Explanations and design notes go in `docs/`.

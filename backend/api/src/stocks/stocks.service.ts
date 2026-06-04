@@ -12,12 +12,57 @@ export interface StockProfile {
   exchange: string;
   sector: string;
   price: number;
+  priceDate: string | null;
+  openPrice: number;
+  highPrice: number;
+  lowPrice: number;
+  previousClose: number;
+  changeAmount: number;
   changePercent: number;
+  volume: number;
   classification: "BUY" | "HOLD" | "WATCH" | "AVOID";
   marketCap: number;
+  ebitda: number;
   peRatio: number;
+  pegRatio: number;
+  bookValue: number;
+  dividendPerShare: number;
+  revenue: number;
+  grossProfit: number;
   revenueGrowth: number;
   grossMargin: number;
+  eps: number;
+  dilutedEpsTtm: number;
+  revenuePerShareTtm: number;
+  dividendYield: number;
+  beta: number;
+  profitMargin: number;
+  operatingMargin: number;
+  returnOnEquity: number;
+  returnOnAssets: number;
+  quarterlyEarningsGrowth: number;
+  analystTargetPrice: number;
+  analystRatingStrongBuy: number;
+  analystRatingBuy: number;
+  analystRatingHold: number;
+  analystRatingSell: number;
+  analystRatingStrongSell: number;
+  trailingPe: number;
+  forwardPe: number;
+  priceToSalesRatioTtm: number;
+  priceToBookRatio: number;
+  evToRevenue: number;
+  evToEbitda: number;
+  week52High: number;
+  week52Low: number;
+  movingAverage50Day: number;
+  movingAverage200Day: number;
+  sharesOutstanding: number;
+  sharesFloat: number;
+  percentInsiders: number;
+  percentInstitutions: number;
+  dividendDate: string | null;
+  exDividendDate: string | null;
   modelVersion: string;
   confidence: number;
   topFeatures: string[];
@@ -38,11 +83,56 @@ interface StockRow {
   exchange: string;
   sector: string;
   price: string | null;
+  price_date: Date | null;
+  open_price: string | null;
+  high_price: string | null;
+  low_price: string | null;
+  previous_close: string | null;
+  change_amount: string | null;
   change_percent: string | null;
+  volume: string | null;
   market_cap: string | null;
+  ebitda: string | null;
   pe_ratio: string | null;
+  peg_ratio: string | null;
+  book_value: string | null;
+  dividend_per_share: string | null;
   revenue: string | null;
+  gross_profit: string | null;
   gross_margin: string | null;
+  eps: string | null;
+  diluted_eps_ttm: string | null;
+  revenue_per_share_ttm: string | null;
+  dividend_yield: string | null;
+  beta: string | null;
+  profit_margin: string | null;
+  operating_margin: string | null;
+  return_on_equity: string | null;
+  return_on_assets: string | null;
+  quarterly_revenue_growth: string | null;
+  quarterly_earnings_growth: string | null;
+  analyst_target_price: string | null;
+  analyst_rating_strong_buy: string | null;
+  analyst_rating_buy: string | null;
+  analyst_rating_hold: string | null;
+  analyst_rating_sell: string | null;
+  analyst_rating_strong_sell: string | null;
+  trailing_pe: string | null;
+  forward_pe: string | null;
+  price_to_sales_ratio_ttm: string | null;
+  price_to_book_ratio: string | null;
+  ev_to_revenue: string | null;
+  ev_to_ebitda: string | null;
+  week_52_high: string | null;
+  week_52_low: string | null;
+  moving_average_50_day: string | null;
+  moving_average_200_day: string | null;
+  shares_outstanding: string | null;
+  shares_float: string | null;
+  percent_insiders: string | null;
+  percent_institutions: string | null;
+  dividend_date: Date | null;
+  ex_dividend_date: Date | null;
   fetched_at: Date | null;
 }
 
@@ -118,6 +208,15 @@ export class StocksService {
   async refreshProfile(ticker: string): Promise<StockProfileLookup> {
     const normalizedTicker = this.normalizeTicker(ticker);
     const cached = await this.findCachedProfile(normalizedTicker);
+
+    if (cached && this.isFresh(cached.fetched_at)) {
+      return {
+        ticker: normalizedTicker,
+        status: "ready",
+        profile: this.toProfile(cached)
+      };
+    }
+
     const job = await this.enqueueRefresh(normalizedTicker);
     return this.toProfileLookup(normalizedTicker, job, cached);
   }
@@ -180,15 +279,56 @@ export class StocksService {
         s.exchange,
         s.sector,
         sp.close_price AS price,
-        CASE
-          WHEN sp.open_price IS NOT NULL AND sp.open_price > 0
-          THEN ((sp.close_price - sp.open_price) / sp.open_price) * 100
-          ELSE 0
-        END AS change_percent,
+        sp.price_date,
+        sp.open_price,
+        sp.high_price,
+        sp.low_price,
+        sp.previous_close,
+        sp.change_amount,
+        sp.change_percent,
+        sp.volume,
         fm.market_cap,
+        fm.ebitda,
         fm.pe_ratio,
+        fm.peg_ratio,
+        fm.book_value,
+        fm.dividend_per_share,
         fm.revenue,
+        fm.gross_profit,
         fm.gross_margin,
+        fm.eps,
+        fm.diluted_eps_ttm,
+        fm.revenue_per_share_ttm,
+        fm.dividend_yield,
+        fm.beta,
+        fm.profit_margin,
+        fm.operating_margin,
+        fm.return_on_equity,
+        fm.return_on_assets,
+        fm.quarterly_revenue_growth,
+        fm.quarterly_earnings_growth,
+        fm.analyst_target_price,
+        fm.analyst_rating_strong_buy,
+        fm.analyst_rating_buy,
+        fm.analyst_rating_hold,
+        fm.analyst_rating_sell,
+        fm.analyst_rating_strong_sell,
+        fm.trailing_pe,
+        fm.forward_pe,
+        fm.price_to_sales_ratio_ttm,
+        fm.price_to_book_ratio,
+        fm.ev_to_revenue,
+        fm.ev_to_ebitda,
+        fm.week_52_high,
+        fm.week_52_low,
+        fm.moving_average_50_day,
+        fm.moving_average_200_day,
+        fm.shares_outstanding,
+        fm.shares_float,
+        fm.percent_insiders,
+        fm.percent_institutions,
+        fm.dividend_date,
+        fm.ex_dividend_date,
         mdc.fetched_at
       FROM stocks s
       LEFT JOIN LATERAL (
@@ -226,15 +366,56 @@ export class StocksService {
         s.exchange,
         s.sector,
         sp.close_price AS price,
-        CASE
-          WHEN sp.open_price IS NOT NULL AND sp.open_price > 0
-          THEN ((sp.close_price - sp.open_price) / sp.open_price) * 100
-          ELSE 0
-        END AS change_percent,
+        sp.price_date,
+        sp.open_price,
+        sp.high_price,
+        sp.low_price,
+        sp.previous_close,
+        sp.change_amount,
+        sp.change_percent,
+        sp.volume,
         fm.market_cap,
+        fm.ebitda,
         fm.pe_ratio,
+        fm.peg_ratio,
+        fm.book_value,
+        fm.dividend_per_share,
         fm.revenue,
+        fm.gross_profit,
         fm.gross_margin,
+        fm.eps,
+        fm.diluted_eps_ttm,
+        fm.revenue_per_share_ttm,
+        fm.dividend_yield,
+        fm.beta,
+        fm.profit_margin,
+        fm.operating_margin,
+        fm.return_on_equity,
+        fm.return_on_assets,
+        fm.quarterly_revenue_growth,
+        fm.quarterly_earnings_growth,
+        fm.analyst_target_price,
+        fm.analyst_rating_strong_buy,
+        fm.analyst_rating_buy,
+        fm.analyst_rating_hold,
+        fm.analyst_rating_sell,
+        fm.analyst_rating_strong_sell,
+        fm.trailing_pe,
+        fm.forward_pe,
+        fm.price_to_sales_ratio_ttm,
+        fm.price_to_book_ratio,
+        fm.ev_to_revenue,
+        fm.ev_to_ebitda,
+        fm.week_52_high,
+        fm.week_52_low,
+        fm.moving_average_50_day,
+        fm.moving_average_200_day,
+        fm.shares_outstanding,
+        fm.shares_float,
+        fm.percent_insiders,
+        fm.percent_institutions,
+        fm.dividend_date,
+        fm.ex_dividend_date,
         mdc.fetched_at
       FROM stocks s
       LEFT JOIN LATERAL (
@@ -402,12 +583,57 @@ export class StocksService {
     exchange: stock.exchange,
     sector: stock.sector,
     price: Number(stock.price ?? 0),
+    priceDate: stock.price_date?.toISOString().slice(0, 10) ?? null,
+    openPrice: Number(stock.open_price ?? 0),
+    highPrice: Number(stock.high_price ?? 0),
+    lowPrice: Number(stock.low_price ?? 0),
+    previousClose: Number(stock.previous_close ?? 0),
+    changeAmount: Number(stock.change_amount ?? 0),
     changePercent: Number(stock.change_percent ?? 0),
+    volume: Number(stock.volume ?? 0),
     classification: "HOLD",
     marketCap: Number(stock.market_cap ?? 0),
+    ebitda: Number(stock.ebitda ?? 0),
     peRatio: Number(stock.pe_ratio ?? 0),
-    revenueGrowth: 0,
+    pegRatio: Number(stock.peg_ratio ?? 0),
+    bookValue: Number(stock.book_value ?? 0),
+    dividendPerShare: Number(stock.dividend_per_share ?? 0),
+    revenue: Number(stock.revenue ?? 0),
+    grossProfit: Number(stock.gross_profit ?? 0),
+    revenueGrowth: Number(stock.quarterly_revenue_growth ?? 0),
     grossMargin: Number(stock.gross_margin ?? 0),
+    eps: Number(stock.eps ?? 0),
+    dilutedEpsTtm: Number(stock.diluted_eps_ttm ?? 0),
+    revenuePerShareTtm: Number(stock.revenue_per_share_ttm ?? 0),
+    dividendYield: Number(stock.dividend_yield ?? 0),
+    beta: Number(stock.beta ?? 0),
+    profitMargin: Number(stock.profit_margin ?? 0),
+    operatingMargin: Number(stock.operating_margin ?? 0),
+    returnOnEquity: Number(stock.return_on_equity ?? 0),
+    returnOnAssets: Number(stock.return_on_assets ?? 0),
+    quarterlyEarningsGrowth: Number(stock.quarterly_earnings_growth ?? 0),
+    analystTargetPrice: Number(stock.analyst_target_price ?? 0),
+    analystRatingStrongBuy: Number(stock.analyst_rating_strong_buy ?? 0),
+    analystRatingBuy: Number(stock.analyst_rating_buy ?? 0),
+    analystRatingHold: Number(stock.analyst_rating_hold ?? 0),
+    analystRatingSell: Number(stock.analyst_rating_sell ?? 0),
+    analystRatingStrongSell: Number(stock.analyst_rating_strong_sell ?? 0),
+    trailingPe: Number(stock.trailing_pe ?? 0),
+    forwardPe: Number(stock.forward_pe ?? 0),
+    priceToSalesRatioTtm: Number(stock.price_to_sales_ratio_ttm ?? 0),
+    priceToBookRatio: Number(stock.price_to_book_ratio ?? 0),
+    evToRevenue: Number(stock.ev_to_revenue ?? 0),
+    evToEbitda: Number(stock.ev_to_ebitda ?? 0),
+    week52High: Number(stock.week_52_high ?? 0),
+    week52Low: Number(stock.week_52_low ?? 0),
+    movingAverage50Day: Number(stock.moving_average_50_day ?? 0),
+    movingAverage200Day: Number(stock.moving_average_200_day ?? 0),
+    sharesOutstanding: Number(stock.shares_outstanding ?? 0),
+    sharesFloat: Number(stock.shares_float ?? 0),
+    percentInsiders: Number(stock.percent_insiders ?? 0),
+    percentInstitutions: Number(stock.percent_institutions ?? 0),
+    dividendDate: stock.dividend_date?.toISOString().slice(0, 10) ?? null,
+    exDividendDate: stock.ex_dividend_date?.toISOString().slice(0, 10) ?? null,
     modelVersion: "baseline-v0",
     confidence: 0.66,
     topFeatures: ["revenue_growth", "gross_margin", "price_momentum"]
@@ -421,7 +647,14 @@ export class StocksService {
       exchange,
       sector,
       price: Number(stock.price ?? 0),
+      priceDate: stock.price_date?.toISOString().slice(0, 10) ?? null,
+      openPrice: Number(stock.open_price ?? 0),
+      highPrice: Number(stock.high_price ?? 0),
+      lowPrice: Number(stock.low_price ?? 0),
+      previousClose: Number(stock.previous_close ?? 0),
+      changeAmount: Number(stock.change_amount ?? 0),
       changePercent: Number(stock.change_percent ?? 0),
+      volume: Number(stock.volume ?? 0),
       classification: "HOLD" as const
     };
   };

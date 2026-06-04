@@ -22,17 +22,15 @@ flowchart LR
     Gateway --> Postgres[(PostgreSQL)]
     Gateway --> Redis[(Redis Cache)]
     Gateway --> S3[(AWS S3)]
-    Gateway --> ML[FastAPI ML/AI Service]
+    Gateway --> ML[FastAPI ML Service]
+    Gateway --> OpenAI[OpenAI API]
 
     ML --> Postgres
-    ML --> Redis
-    ML --> OpenAI[OpenAI API]
 
-    Redis --> Celery[Celery Workers]
-    Celery --> Postgres
-    Celery --> S3
-    Celery --> OpenAI
-    Celery --> MarketData[Public Market Data APIs]
+    Gateway --> Worker[Embedded Market Data Worker]
+    Worker --> Redis
+    Worker --> Postgres
+    Worker --> MarketData[Public Market Data APIs]
 ```
 
 ## Service Responsibilities
@@ -49,21 +47,21 @@ flowchart LR
 - Owns public API routes, request validation, auth boundary, and response shaping.
 - Reads and writes core application data in PostgreSQL.
 - Uses Redis for hot stock/profile/report cache entries.
-- Sends ML and report generation requests to FastAPI.
+- Sends model classification requests to FastAPI when ML inference is implemented.
+- Generates LLM investment suggestions from cached quote and overview data through OpenAI.
 - Issues upload paths or stores portfolio files in S3.
 
-### FastAPI ML/AI Service
+### FastAPI ML Service
 
 - Builds stock feature vectors from stored prices and financial metrics.
 - Runs classification models with pandas, scikit-learn, and xgboost.
-- Calls OpenAI API for structured research report generation.
-- Stores MLClassification and AnalysisReport records.
+- Stores MLClassification records.
 
-### Celery Workers
+### Embedded Market Data Worker
 
-- Runs slower jobs outside the request path.
-- Fetches market data, updates stock features, classifies stocks, generates reports, and processes portfolio uploads.
-- Uses Redis as the broker/result backend.
+- Runs inside the NestJS backend process.
+- Consumes Redis market-data refresh jobs outside the request path.
+- Fetches public market data and persists stock prices, financial metrics, and cache timestamps.
 
 ## MVP User Flow
 
@@ -74,7 +72,7 @@ sequenceDiagram
     participant API as NestJS API
     participant Cache as Redis
     participant DB as PostgreSQL
-    participant ML as FastAPI ML/AI
+    participant ML as FastAPI ML
 
     User->>Web: Search ticker
     Web->>API: GET /stocks/{ticker}
@@ -144,7 +142,7 @@ sequenceDiagram
 | GET | `/stocks/{ticker}` | NestJS | Stock summary for search/detail |
 | GET | `/stocks/{ticker}/profile` | NestJS | Company profile, metrics, classification |
 | POST | `/stocks/classify` | NestJS -> FastAPI | Trigger or run stock classification |
-| POST | `/reports/generate` | NestJS -> FastAPI | Generate AI research report |
+| POST | `/reports/generate` | NestJS | Generate LLM investment suggestion from cached stock data |
 | POST | `/portfolio/upload` | NestJS | Upload portfolio file to S3 and enqueue processing |
 | GET | `/watchlist` | NestJS | List saved watchlist items |
 | POST | `/watchlist` | NestJS | Add a ticker to the watchlist |
@@ -224,9 +222,6 @@ backend/
       routers/
       models/
       pipelines/
-  workers/
-    celery_app/
-    tasks/
 packages/
   shared/
     types/

@@ -128,8 +128,6 @@ export class MarketDataWorkerService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async upsertQuote(stockId: string, quote: AlphaVantageQuote) {
-    const openPrice = quote.changePercent === -100 ? null : quote.price / (1 + quote.changePercent / 100);
-
     await this.db.query(
       `
       INSERT INTO stock_prices (
@@ -137,17 +135,39 @@ export class MarketDataWorkerService implements OnModuleInit, OnModuleDestroy {
         stock_id,
         price_date,
         open_price,
+        high_price,
+        low_price,
         close_price,
+        previous_close,
+        change_amount,
+        change_percent,
         volume
       )
-      VALUES ($1, $2, $3, $4, $5, $6)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       ON CONFLICT (stock_id, price_date) DO UPDATE
       SET
         open_price = EXCLUDED.open_price,
+        high_price = EXCLUDED.high_price,
+        low_price = EXCLUDED.low_price,
         close_price = EXCLUDED.close_price,
+        previous_close = EXCLUDED.previous_close,
+        change_amount = EXCLUDED.change_amount,
+        change_percent = EXCLUDED.change_percent,
         volume = EXCLUDED.volume
       `,
-      [randomUUID(), stockId, quote.tradingDay, openPrice, quote.price, quote.volume]
+      [
+        randomUUID(),
+        stockId,
+        quote.tradingDay,
+        quote.open,
+        quote.high,
+        quote.low,
+        quote.price,
+        quote.previousClose,
+        quote.change,
+        quote.changePercent,
+        quote.volume
+      ]
     );
   }
 
@@ -159,26 +179,146 @@ export class MarketDataWorkerService implements OnModuleInit, OnModuleDestroy {
         stock_id,
         period_end,
         revenue,
+        gross_profit,
         gross_margin,
         pe_ratio,
-        market_cap
+        peg_ratio,
+        market_cap,
+        ebitda,
+        eps,
+        diluted_eps_ttm,
+        revenue_per_share_ttm,
+        book_value,
+        dividend_per_share,
+        dividend_yield,
+        beta,
+        profit_margin,
+        operating_margin,
+        return_on_equity,
+        return_on_assets,
+        quarterly_revenue_growth,
+        quarterly_earnings_growth,
+        analyst_target_price,
+        analyst_rating_strong_buy,
+        analyst_rating_buy,
+        analyst_rating_hold,
+        analyst_rating_sell,
+        analyst_rating_strong_sell,
+        trailing_pe,
+        forward_pe,
+        price_to_sales_ratio_ttm,
+        price_to_book_ratio,
+        ev_to_revenue,
+        ev_to_ebitda,
+        week_52_high,
+        week_52_low,
+        moving_average_50_day,
+        moving_average_200_day,
+        shares_outstanding,
+        shares_float,
+        percent_insiders,
+        percent_institutions,
+        dividend_date,
+        ex_dividend_date
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+        $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+        $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
+        $41, $42, $43, $44, $45
+      )
       ON CONFLICT (stock_id, period_end) DO UPDATE
       SET
         revenue = EXCLUDED.revenue,
+        gross_profit = EXCLUDED.gross_profit,
         gross_margin = EXCLUDED.gross_margin,
         pe_ratio = EXCLUDED.pe_ratio,
-        market_cap = EXCLUDED.market_cap
+        peg_ratio = EXCLUDED.peg_ratio,
+        market_cap = EXCLUDED.market_cap,
+        ebitda = EXCLUDED.ebitda,
+        eps = EXCLUDED.eps,
+        diluted_eps_ttm = EXCLUDED.diluted_eps_ttm,
+        revenue_per_share_ttm = EXCLUDED.revenue_per_share_ttm,
+        book_value = EXCLUDED.book_value,
+        dividend_per_share = EXCLUDED.dividend_per_share,
+        dividend_yield = EXCLUDED.dividend_yield,
+        beta = EXCLUDED.beta,
+        profit_margin = EXCLUDED.profit_margin,
+        operating_margin = EXCLUDED.operating_margin,
+        return_on_equity = EXCLUDED.return_on_equity,
+        return_on_assets = EXCLUDED.return_on_assets,
+        quarterly_revenue_growth = EXCLUDED.quarterly_revenue_growth,
+        quarterly_earnings_growth = EXCLUDED.quarterly_earnings_growth,
+        analyst_target_price = EXCLUDED.analyst_target_price,
+        analyst_rating_strong_buy = EXCLUDED.analyst_rating_strong_buy,
+        analyst_rating_buy = EXCLUDED.analyst_rating_buy,
+        analyst_rating_hold = EXCLUDED.analyst_rating_hold,
+        analyst_rating_sell = EXCLUDED.analyst_rating_sell,
+        analyst_rating_strong_sell = EXCLUDED.analyst_rating_strong_sell,
+        trailing_pe = EXCLUDED.trailing_pe,
+        forward_pe = EXCLUDED.forward_pe,
+        price_to_sales_ratio_ttm = EXCLUDED.price_to_sales_ratio_ttm,
+        price_to_book_ratio = EXCLUDED.price_to_book_ratio,
+        ev_to_revenue = EXCLUDED.ev_to_revenue,
+        ev_to_ebitda = EXCLUDED.ev_to_ebitda,
+        week_52_high = EXCLUDED.week_52_high,
+        week_52_low = EXCLUDED.week_52_low,
+        moving_average_50_day = EXCLUDED.moving_average_50_day,
+        moving_average_200_day = EXCLUDED.moving_average_200_day,
+        shares_outstanding = EXCLUDED.shares_outstanding,
+        shares_float = EXCLUDED.shares_float,
+        percent_insiders = EXCLUDED.percent_insiders,
+        percent_institutions = EXCLUDED.percent_institutions,
+        dividend_date = EXCLUDED.dividend_date,
+        ex_dividend_date = EXCLUDED.ex_dividend_date
       `,
       [
         randomUUID(),
         stockId,
         periodEnd,
         overview.revenue,
+        overview.grossProfit,
         overview.grossMargin,
         overview.peRatio,
-        overview.marketCap
+        overview.pegRatio,
+        overview.marketCap,
+        overview.ebitda,
+        overview.eps,
+        overview.dilutedEpsTtm,
+        overview.revenuePerShareTtm,
+        overview.bookValue,
+        overview.dividendPerShare,
+        overview.dividendYield,
+        overview.beta,
+        overview.profitMargin,
+        overview.operatingMargin,
+        overview.returnOnEquity,
+        overview.returnOnAssets,
+        overview.quarterlyRevenueGrowth,
+        overview.quarterlyEarningsGrowth,
+        overview.analystTargetPrice,
+        overview.analystRatingStrongBuy,
+        overview.analystRatingBuy,
+        overview.analystRatingHold,
+        overview.analystRatingSell,
+        overview.analystRatingStrongSell,
+        overview.trailingPe,
+        overview.forwardPe,
+        overview.priceToSalesRatioTtm,
+        overview.priceToBookRatio,
+        overview.evToRevenue,
+        overview.evToEbitda,
+        overview.week52High,
+        overview.week52Low,
+        overview.movingAverage50Day,
+        overview.movingAverage200Day,
+        overview.sharesOutstanding,
+        overview.sharesFloat,
+        overview.percentInsiders,
+        overview.percentInstitutions,
+        overview.dividendDate,
+        overview.exDividendDate
       ]
     );
   }
