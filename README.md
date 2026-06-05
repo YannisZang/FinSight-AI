@@ -154,6 +154,27 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
+Fetch ML training market data:
+
+```bash
+cd backend/ml-ai
+python data/fetch_stock_symbols.py
+```
+
+Edit `backend/ml-ai/data/nasdaq100.yml` and leave only the symbols you want to
+fetch uncommented. Then run:
+
+```bash
+python data/fetch_market_data.py
+```
+
+`fetch_market_data.py` reads `ALPHA_VANTAGE_API_KEY` from the project-root
+`.env`. It writes raw ticker files, merged ticker files, and train/validation/test
+splits under `backend/ml-ai/data/stock`. Existing per-ticker files are reused
+unless `--force` is passed. After each run, the combined dataset and split files
+are rebuilt from every existing `data/stock/merged/*.csv`, so adding a new ticker
+does not remove previously fetched tickers.
+
 Run the full TypeScript build:
 
 ```bash

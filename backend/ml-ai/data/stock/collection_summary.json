@@ -1,0 +1,58 @@
+{
+  "symbols_requested": 5,
+  "symbols_collected": 2,
+  "symbols_in_combined_dataset": 4,
+  "failures": {
+    "ADP": "Alpha Vantage returned Information: We have detected your API key as [REDACTED] and our standard API rate limit is 25 requests per day. Please subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to instantly remove all daily rate limits.",
+    "ADSK": "Alpha Vantage returned Information: Thank you for using Alpha Vantage! Please consider spreading out your free API requests more sparingly (1 request per second). You may subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the per-second burst limit, and instantly unlock all premium endpoints",
+    "AEP": "Alpha Vantage returned Information: Thank you for using Alpha Vantage! Please consider spreading out your free API requests more sparingly (1 request per second). You may subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the per-second burst limit, and instantly unlock all premium endpoints"
+  },
+  "split_row_counts": {
+    "train": 942,
+    "validation": 208,
+    "test": 208
+  },
+  "date_range": {
+    "start": "2019-01-01",
+    "end": "2025-12-31",
+    "train": "2019-01-01..2023-12-31",
+    "validation": "2024-01-01..2024-12-31",
+    "test": "2025-01-01..2025-12-31"
+  },
+  "indicator_parameters": {
+    "RSI": {
+      "function": "RSI",
+      "interval": "weekly",
+      "time_period": "14",
+      "series_type": "close"
+    },
+    "MACDEXT": {
+      "function": "MACDEXT",
+      "interval": "weekly",
+      "series_type": "close",
+      "fastperiod": "12",
+      "slowperiod": "26",
+      "signalperiod": "9",
+      "fastmatype": "0",
+      "slowmatype": "0",
+      "signalmatype": "0"
+    },
+    "EMA": {
+      "function": "EMA",
+      "interval": "weekly",
+      "time_period": "20",
+      "series_type": "close"
+    },
+    "ROC": {
+      "function": "ROC",
+      "interval": "weekly",
+      "time_period": "10",
+      "series_type": "close"
+    },
+    "ATR": {
+      "function": "ATR",
+      "interval": "weekly",
+      "time_period": "14"
+    }
+  }
+}
