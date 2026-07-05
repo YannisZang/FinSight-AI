@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 
 from market_data import (
@@ -43,10 +42,10 @@ def load_root_env_key(env_file: Path = ROOT_ENV_FILE) -> str | None:
 
 
 def collect_data(args: argparse.Namespace) -> None:
-    api_key = args.api_key or os.getenv("ALPHA_VANTAGE_API_KEY") or load_root_env_key()
+    api_key = load_root_env_key()
     if not api_key:
         raise RuntimeError(
-            "Set ALPHA_VANTAGE_API_KEY in the root .env, export it, or pass --api-key"
+            "Set ALPHA_VANTAGE_API_KEY in the project-root .env"
         )
 
     output_dir = Path(args.output_dir).resolve()
@@ -101,10 +100,6 @@ def collect_data(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Fetch Nasdaq-100 weekly Alpha Vantage market data."
-    )
-    parser.add_argument(
-        "--api-key",
-        help="Alpha Vantage API key. Defaults to env var, then root .env.",
     )
     parser.add_argument(
         "--symbols-file",

@@ -1,16 +1,12 @@
 {
-  "symbols_requested": 5,
-  "symbols_collected": 2,
-  "symbols_in_combined_dataset": 4,
-  "failures": {
-    "ADP": "Alpha Vantage returned Information: We have detected your API key as [REDACTED] and our standard API rate limit is 25 requests per day. Please subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to instantly remove all daily rate limits.",
-    "ADSK": "Alpha Vantage returned Information: Thank you for using Alpha Vantage! Please consider spreading out your free API requests more sparingly (1 request per second). You may subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the per-second burst limit, and instantly unlock all premium endpoints",
-    "AEP": "Alpha Vantage returned Information: Thank you for using Alpha Vantage! Please consider spreading out your free API requests more sparingly (1 request per second). You may subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the per-second burst limit, and instantly unlock all premium endpoints"
-  },
+  "symbols_requested": 1,
+  "symbols_collected": 1,
+  "symbols_in_combined_dataset": 101,
+  "failures": {},
   "split_row_counts": {
-    "train": 942,
-    "validation": 208,
-    "test": 208
+    "train": 24770,
+    "validation": 5200,
+    "test": 5243
   },
   "date_range": {
     "start": "2019-01-01",

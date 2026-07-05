@@ -1,4 +1,5 @@
 import { Body, Controller, Logger, Post } from "@nestjs/common";
+import { readRootEnvValue } from "../config/load-env";
 import { StockProfile } from "../stocks/stocks.service";
 import { StocksService } from "../stocks/stocks.service";
 
@@ -52,7 +53,7 @@ export class ReportsController {
 
   private async generateInvestmentSuggestion(profile: StockProfile): Promise<InvestmentSuggestion> {
     const fallback = this.fallbackSuggestion(profile);
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = readRootEnvValue("OPENAI_API_KEY");
     if (!apiKey) {
       this.logger.warn(`OpenAI suggestion skipped for ${profile.ticker}: OPENAI_API_KEY is not configured`);
       return fallback;

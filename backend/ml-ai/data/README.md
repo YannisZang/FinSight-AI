@@ -40,8 +40,7 @@ symbols:
 
 ## 3. Fetch market data
 
-The script reads `ALPHA_VANTAGE_API_KEY` from the project-root `.env`. An
-exported environment variable or `--api-key` overrides the `.env` value.
+The script reads `ALPHA_VANTAGE_API_KEY` from the project-root `.env`.
 
 ```bash
 cd backend/ml-ai

@@ -77,16 +77,16 @@ def pandas_module():
     return pd
 
 
-def save_symbols(symbols: list[str], filename: Path = SYMBOLS_FILE) -> None:
-    filename.parent.mkdir(parents=True, exist_ok=True)
+# def save_symbols(symbols: list[str], filename: Path = SYMBOLS_FILE) -> None:
+#     filename.parent.mkdir(parents=True, exist_ok=True)
 
-    if yaml is not None:
-        with filename.open("w", encoding="utf-8") as file:
-            yaml.safe_dump({"symbols": symbols}, file, sort_keys=False)
-        return
+#     if yaml is not None:
+#         with filename.open("w", encoding="utf-8") as file:
+#             yaml.safe_dump({"symbols": symbols}, file, sort_keys=False)
+#         return
 
-    lines = ["symbols:"] + [f"  - {symbol}" for symbol in symbols]
-    filename.write_text("\n".join(lines) + "\n", encoding="utf-8")
+#     lines = ["symbols:"] + [f"  - {symbol}" for symbol in symbols]
+#     filename.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def load_symbols(filename: Path = SYMBOLS_FILE) -> list[str]:

@@ -1,4 +1,5 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { readRootEnvValue } from "../config/load-env";
 
 export interface AlphaVantageSearchMatch {
   symbol: string;
@@ -184,7 +185,7 @@ export class AlphaVantageService {
   }
 
   private async request<T>(params: Record<string, string>): Promise<T> {
-    const apiKey = process.env.ALPHA_VANTAGE_API_KEY;
+    const apiKey = readRootEnvValue("ALPHA_VANTAGE_API_KEY");
     if (!apiKey) {
       throw new ServiceUnavailableException("ALPHA_VANTAGE_API_KEY is not configured");
     }

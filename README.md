@@ -165,7 +165,7 @@ Edit `backend/ml-ai/data/nasdaq100.yml` and leave only the symbols you want to
 fetch uncommented. Then run:
 
 ```bash
-python data/fetch_market_data.py
+backend/ml-ai/.venv/bin/python -B backend/ml-ai/data/fetch_market_data.py
 ```
 
 `fetch_market_data.py` reads `ALPHA_VANTAGE_API_KEY` from the project-root
