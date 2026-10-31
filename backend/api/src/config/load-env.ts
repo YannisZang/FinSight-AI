@@ -9,8 +9,13 @@ config({ path: rootEnvPath, quiet: true });
 export function readRootEnvValue(key: string): string | undefined {
   try {
     const value = parse(readFileSync(rootEnvPath))[key]?.trim();
-    return value ? value : undefined;
+    if (value) {
+      return value;
+    }
   } catch {
-    return undefined;
+    // Container deployments may provide values only through process.env.
   }
+
+  const environmentValue = process.env[key]?.trim();
+  return environmentValue || undefined;
 }

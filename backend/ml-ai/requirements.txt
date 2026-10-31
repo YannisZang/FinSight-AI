@@ -4,6 +4,6 @@ pydantic==2.7.1
 pandas==2.2.2
 PyYAML==6.0.1
 lxml==5.2.1
-scikit-learn==1.4.2
+scikit-learn==1.8.0
 xgboost==2.0.3
 openai==1.30.1

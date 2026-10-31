@@ -1,0 +1,17 @@
+# Project-local Codex configuration.
+# These settings apply when Codex is launched within this project.
+
+[agents]
+# Enable subagent workflows for this project.
+enabled = true
+
+# Maximum number of subagent threads that can be open concurrently.
+# The primary agent is not included in this number.
+max_concurrent_threads_per_session = 8
+
+# Defaults inherited by subagents unless a custom agent overrides them.
+default_subagent_model = "gpt-5.6-terra"
+default_subagent_reasoning_effort = "medium"
+
+# Record a model-visible message when a subagent is interrupted.
+interrupt_message = true

@@ -62,10 +62,16 @@ fetches Alpha Vantage data asynchronously, persists it in PostgreSQL, and update
 `market_data_cache`.
 
 Set `OPENAI_API_KEY` to enable LLM investment suggestions from `/reports/generate`.
-`OPENAI_MODEL` is optional and defaults to `gpt-4o-mini`. Use an API model ID
-such as `gpt-4o-mini`; ChatGPT display names are not valid API model IDs. If no
+`OPENAI_MODEL` is optional and defaults to `gpt-4.1-nano`. Use an API model ID
+available to your project; ChatGPT display names are not valid API model IDs. If no
 OpenAI key is configured, the API returns a deterministic fallback from the cached
 stock profile.
+
+Before generating a structured recommendation, the configured `OPENAI_MODEL`
+calls a custom `search_company_news` function. NestJS executes that function
+through Alpha Vantage and returns the cited company-news evidence to the model;
+no separate OpenAI web-search model is required. Successful news-backed reports
+are cached in Redis for `REPORT_CACHE_TTL_SECONDS`, defaulting to 900 seconds.
 
 ## Market Data Flow
 
@@ -92,14 +98,26 @@ Frontend add/open ticker
 Frontend generate suggestion
   -> POST /reports/generate
   -> API loads cached stock quote and company overview profile
-  -> API calls OpenAI when OPENAI_API_KEY is configured
-  -> API returns recommendation, confidence, summary, rationale, risks, and catalysts
-  -> Frontend renders the investment suggestion card
+  -> Model calls the custom search_company_news function
+  -> API executes the function through Alpha Vantage News Sentiment
+  -> Model generates a structured recommendation from profile and news evidence
+  -> API caches successful reports in Redis
+  -> Frontend renders the suggestion, cited claims, and company-news evidence cards
 ```
 
 Python is reserved for ML model work. The LLM suggestion path runs in the NestJS
 backend because it uses already-cached application data and does not require ML
 training or inference.
+
+## ML Classification Flow
+
+The FastAPI service loads `finsight_best_weekly_stock_model_v1.joblib`, rebuilds
+the same weekly technical and cross-sectional features used during training, and
+predicts each supported ticker's forward four-week return. NestJS calls
+`POST /stocks/classify` on the ML service and includes the resulting label,
+confidence, model version, top global features, prediction, and feature date in
+stock profile responses. Tickers outside the inference dataset, or an unavailable
+ML service, return an explicit low-confidence `WATCH` fallback.
 
 ## Run Commands
 
@@ -174,6 +192,84 @@ splits under `backend/ml-ai/data/stock`. Existing per-ticker files are reused
 unless `--force` is passed. After each run, the combined dataset and split files
 are rebuilt from every existing `data/stock/merged/*.csv`, so adding a new ticker
 does not remove previously fetched tickers.
+
+## Train the ML Models Locally
+
+The training notebook is designed to run locally on an Intel or Apple Silicon
+MacBook. Training uses the CPU; a GPU is not required.
+
+The notebook expects the combined historical dataset at:
+
+```text
+backend/ml-ai/data/stock/nasdaq100_weekly_2019_2025.csv
+```
+
+If the file is missing, fetch the market data using the preceding instructions.
+
+Create and activate the Python environment from the project root:
+
+```bash
+cd backend/ml-ai
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install jupyter matplotlib seaborn joblib
+```
+
+Start Jupyter Notebook from `backend/ml-ai`:
+
+```bash
+jupyter notebook notebooks/train_stock_model.ipynb
+```
+
+In Jupyter, select **Kernel -> Restart Kernel and Run All Cells**. The notebook
+will automatically locate the dataset, engineer the features, train the models,
+evaluate them, and write the resulting artifacts.
+
+The notebook trains three model families:
+
+- XGBoost regression
+- Random Forest regression
+- A linear baseline that compares ordinary linear regression, Ridge, and Lasso
+
+Each model predicts the adjusted stock return over the following four weeks.
+The predicted return is then mapped to one of the product labels: `BUY`, `HOLD`,
+`WATCH`, or `AVOID`.
+
+Training and model selection remain chronological:
+
+- Training: 2019 through 2023
+- Validation and model selection: 2024
+- Final untouched evaluation: 2025
+
+Do not randomly shuffle or randomly split the historical rows. The notebook also
+purges observations whose four-week target crosses a split boundary, preventing
+future information from leaking into an earlier split.
+
+After training, model artifacts are saved under `backend/ml-ai/artifacts`:
+
+```text
+finsight_xgboost_v1.joblib
+finsight_random_forest_v1.joblib
+finsight_linear_baseline_v1.joblib
+finsight_best_weekly_stock_model_v1.joblib
+```
+
+The `best` artifact is selected using 2024 validation mean absolute error, not
+the 2025 test results. Every artifact contains the fitted preprocessing and model
+pipeline, feature names, return-to-label thresholds, selected parameters, model
+version, and evaluation metadata. The artifacts can be loaded with `joblib`:
+
+```python
+import joblib
+
+artifact = joblib.load(
+    "artifacts/finsight_best_weekly_stock_model_v1.joblib"
+)
+model = artifact["model"]
+feature_columns = artifact["feature_columns"]
+label_thresholds = artifact["label_thresholds"]
+```
 
 Run the full TypeScript build:
 

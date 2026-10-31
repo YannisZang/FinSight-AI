@@ -60,8 +60,17 @@ Frontend
       -> PostgreSQL
 
 NestJS reports route
-  -> OpenAI API when OPENAI_API_KEY is configured
+  -> OpenAI custom function call requests current company news
+  -> NestJS executes the function with Alpha Vantage News Sentiment
+  -> OpenAI structured recommendation from profile and returned news evidence
+  -> Redis cache for successful reports
   -> deterministic cached-data fallback when OpenAI is unavailable
+
+NestJS stock profile route
+  -> FastAPI loads the saved best weekly-return artifact
+  -> FastAPI engineers the training-compatible feature row for the ticker
+  -> FastAPI predicts forward four-week return and maps it to a product label
+  -> NestJS returns the prediction with its model version and feature date
 ```
 
 The backend API and market-data worker run in the same NestJS process. Redis is
@@ -97,17 +106,25 @@ enqueueing another provider fetch while the profile is fresh.
 User requests investment suggestion
   -> Frontend calls POST /reports/generate
   -> NestJS loads cached stock quote and overview profile
-  -> NestJS sends the structured stock profile to OpenAI when OPENAI_API_KEY is set
-  -> OpenAI returns structured recommendation JSON
-  -> NestJS validates/normalizes recommendation, confidence, rationale, risks, catalysts
-  -> Frontend renders the investment suggestion card
+  -> OpenAI calls the custom search_company_news function
+  -> NestJS fetches current company-news evidence from Alpha Vantage
+  -> NestJS returns the function result to OpenAI with the stock profile
+  -> OpenAI returns structured recommendation and news-card JSON
+  -> NestJS validates source IDs, URLs, dates, analysis points, and evidence cards
+  -> Frontend renders the suggestion and clickable company-news evidence
 ```
 
 If `OPENAI_API_KEY` is not configured or OpenAI is unavailable, the backend
 returns a deterministic fallback based on the cached profile. Python is reserved
 for ML model work, not LLM report generation. `OPENAI_MODEL` must be an API
 model ID such as `gpt-4o-mini`; invalid display-style names fall back to the
-default model.
+default model. The current default is `gpt-4.1-nano`.
+
+The same `OPENAI_MODEL` performs the function call and the final structured
+recommendation; no OpenAI built-in web-search model is required. Successful
+news-backed reports are cached in Redis for `REPORT_CACHE_TTL_SECONDS`, which
+defaults to 900 seconds. If company-news retrieval is unavailable, the response
+explicitly identifies that the recommendation used stock-profile data only.
 
 ## Storage Responsibilities
 
@@ -125,6 +142,7 @@ PostgreSQL stores durable state:
 
 Redis stores transient queue state:
 - `market-data:jobs`
+- `analysis-report:{ticker}`
 
 The current Redis queue is simple and suitable for local/MVP use. It does not
 provide production-grade acknowledgments or automatic recovery for jobs popped
@@ -202,6 +220,8 @@ for market-data refreshes.
 - Stock classification is currently baseline/static.
 - LLM suggestions use a direct OpenAI HTTP call from NestJS instead of the OpenAI SDK.
 - Generated suggestions are not yet persisted in `analysis_reports`.
+- ML inference uses the latest row in the bundled weekly dataset; refresh and
+  retraining are required to keep the displayed feature date current.
 
 ## Future Improvements
 

@@ -69,6 +69,14 @@ export interface AlphaVantageOverview {
   exDividendDate: string | null;
 }
 
+export interface AlphaVantageNewsArticle {
+  title: string;
+  summary: string;
+  source: string;
+  url: string;
+  publishedAt: string | null;
+}
+
 @Injectable()
 export class AlphaVantageService {
   private readonly baseUrl = "https://www.alphavantage.co/query";
@@ -184,6 +192,30 @@ export class AlphaVantageService {
     };
   }
 
+  async searchCompanyNews(ticker: string, days = 30, limit = 8): Promise<AlphaVantageNewsArticle[]> {
+    const from = new Date(Date.now() - clamp(days, 1, 30) * 86_400_000);
+    const data = await this.request<Record<string, unknown>>({
+      function: "NEWS_SENTIMENT",
+      tickers: ticker.toUpperCase(),
+      time_from: toAlphaVantageTime(from),
+      sort: "LATEST",
+      limit: String(clamp(limit, 1, 50))
+    });
+
+    const feed = Array.isArray(data.feed) ? data.feed : [];
+    return feed
+      .map((value) => value as Record<string, unknown>)
+      .map((article) => ({
+        title: String(article.title ?? "").trim(),
+        summary: String(article.summary ?? "").trim(),
+        source: String(article.source ?? "Unknown publisher").trim(),
+        url: normalizeHttpUrl(article.url),
+        publishedAt: parseAlphaVantageTime(article.time_published)
+      }))
+      .filter((article) => article.title && article.url)
+      .slice(0, clamp(limit, 1, 8));
+  }
+
   private async request<T>(params: Record<string, string>): Promise<T> {
     const apiKey = readRootEnvValue("ALPHA_VANTAGE_API_KEY");
     if (!apiKey) {
@@ -234,4 +266,32 @@ function parseDate(value: string | undefined): string | null {
 
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : value;
+}
+
+function toAlphaVantageTime(value: Date): string {
+  return value.toISOString().replace(/[-:]/g, "").slice(0, 13);
+}
+
+function parseAlphaVantageTime(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{8}T\d{6}$/.test(value)) {
+    return null;
+  }
+  const iso = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T${value.slice(9, 11)}:${value.slice(11, 13)}:${value.slice(13, 15)}Z`;
+  return Number.isNaN(new Date(iso).getTime()) ? null : iso;
+}
+
+function normalizeHttpUrl(value: unknown): string {
+  if (typeof value !== "string") {
+    return "";
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)));
 }

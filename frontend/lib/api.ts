@@ -61,6 +61,8 @@ export interface StockProfile extends StockSummary {
   modelVersion: string;
   confidence: number;
   topFeatures: string[];
+  predictedReturn4w: number | null;
+  classificationAsOf: string | null;
 }
 
 export interface StockProfileLookup {
@@ -77,11 +79,38 @@ export interface AnalysisReport {
   recommendation: "BUY" | "HOLD" | "WATCH" | "AVOID";
   confidence: number;
   summary: string;
-  rationale: string[];
-  risks: string[];
-  catalysts: string[];
+  summarySourceIds: string[];
+  rationale: AnalysisPoint[];
+  risks: AnalysisPoint[];
+  catalysts: AnalysisPoint[];
+  newsStatus: "fresh" | "cached" | "unavailable";
+  newsAsOf: string | null;
+  news: NewsEvidence[];
+  sources: ReportSource[];
   disclaimer: string;
   generatedAt: string;
+}
+
+export interface AnalysisPoint {
+  text: string;
+  sourceIds: string[];
+}
+
+export interface NewsEvidence {
+  id: string;
+  headline: string;
+  summary: string;
+  publishedAt: string | null;
+  eventDate: string | null;
+  impact: "positive" | "negative" | "neutral" | "mixed";
+  sourceIds: string[];
+}
+
+export interface ReportSource {
+  id: string;
+  title: string;
+  publisher: string;
+  url: string;
 }
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";

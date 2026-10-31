@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 ClassificationLabel = Literal["BUY", "HOLD", "WATCH", "AVOID"]
 
@@ -11,11 +11,15 @@ class ClassificationRequest(BaseModel):
 
 
 class ClassificationResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     ticker: str
     label: ClassificationLabel
     confidence: float
     model_version: str
     top_features: list[str]
+    predicted_return_4w: float
+    as_of_date: str
     classified_at: datetime
 
 

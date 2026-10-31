@@ -4,6 +4,7 @@ import { DatabaseService } from "../database/database.service";
 import {
   AlphaVantageService
 } from "../market-data/alpha-vantage.service";
+import { MlClassificationService } from "../ml/ml-classification.service";
 import { MarketDataQueueService } from "../queue/market-data-queue.service";
 
 export interface StockProfile {
@@ -66,6 +67,8 @@ export interface StockProfile {
   modelVersion: string;
   confidence: number;
   topFeatures: string[];
+  predictedReturn4w: number | null;
+  classificationAsOf: string | null;
 }
 
 export interface StockProfileLookup {
@@ -150,7 +153,8 @@ export class StocksService {
   constructor(
     private readonly db: DatabaseService,
     private readonly alphaVantage: AlphaVantageService,
-    private readonly marketDataQueue: MarketDataQueueService
+    private readonly marketDataQueue: MarketDataQueueService,
+    private readonly mlClassification: MlClassificationService
   ) {}
 
   async search(query?: string) {
@@ -187,7 +191,7 @@ export class StocksService {
       return {
         ticker: normalizedTicker,
         status: "ready",
-        profile: this.toProfile(cached)
+        profile: await this.profileFromRow(cached)
       };
     }
 
@@ -213,7 +217,7 @@ export class StocksService {
       return {
         ticker: normalizedTicker,
         status: "ready",
-        profile: this.toProfile(cached)
+        profile: await this.profileFromRow(cached)
       };
     }
 
@@ -221,16 +225,16 @@ export class StocksService {
     return this.toProfileLookup(normalizedTicker, job, cached);
   }
 
-  private toProfileLookup(
+  private async toProfileLookup(
     ticker: string,
     job: MarketDataJobRow,
     cached: StockRow | null
-  ): StockProfileLookup {
+  ): Promise<StockProfileLookup> {
     if (cached) {
       return {
         ticker,
         status: job.status === "failed" ? "failed" : "stale",
-        profile: this.toProfile(cached),
+        profile: await this.profileFromRow(cached),
         jobId: job.id,
         error: job.error ?? undefined
       };
@@ -241,6 +245,24 @@ export class StocksService {
       status: this.toLookupStatus(job.status),
       jobId: job.id,
       error: job.error ?? undefined
+    };
+  }
+
+  private async profileFromRow(stock: StockRow): Promise<StockProfile> {
+    const profile = this.toProfile(stock);
+    const classification = await this.mlClassification.classify(stock.ticker);
+    if (!classification) {
+      return profile;
+    }
+
+    return {
+      ...profile,
+      classification: classification.label,
+      modelVersion: classification.modelVersion,
+      confidence: classification.confidence,
+      topFeatures: classification.topFeatures,
+      predictedReturn4w: classification.predictedReturn4w,
+      classificationAsOf: classification.asOfDate
     };
   }
 
@@ -591,7 +613,7 @@ export class StocksService {
     changeAmount: Number(stock.change_amount ?? 0),
     changePercent: Number(stock.change_percent ?? 0),
     volume: Number(stock.volume ?? 0),
-    classification: "HOLD",
+    classification: "WATCH",
     marketCap: Number(stock.market_cap ?? 0),
     ebitda: Number(stock.ebitda ?? 0),
     peRatio: Number(stock.pe_ratio ?? 0),
@@ -634,9 +656,11 @@ export class StocksService {
     percentInstitutions: Number(stock.percent_institutions ?? 0),
     dividendDate: stock.dividend_date?.toISOString().slice(0, 10) ?? null,
     exDividendDate: stock.ex_dividend_date?.toISOString().slice(0, 10) ?? null,
-    modelVersion: "baseline-v0",
-    confidence: 0.66,
-    topFeatures: ["revenue_growth", "gross_margin", "price_momentum"]
+    modelVersion: "unavailable",
+    confidence: 0.3,
+    topFeatures: [],
+    predictedReturn4w: null,
+    classificationAsOf: null
   });
 
   private toSummary = (stock: StockRow) => {

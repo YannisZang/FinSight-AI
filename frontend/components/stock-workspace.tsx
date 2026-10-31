@@ -2,7 +2,9 @@
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import {
+  AnalysisPoint,
   AnalysisReport,
+  ReportSource,
   StockProfile,
   StockProfileLookup,
   StockSummary,
@@ -61,6 +63,7 @@ export function StockWorkspace() {
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [loadingReport, setLoadingReport] = useState(false);
+  const [reportError, setReportError] = useState("");
 
   const normalizedTickerInput = tickerInput.trim().toUpperCase();
   const canAddTicker = /^[A-Z.]{1,12}$/.test(normalizedTickerInput);
@@ -92,8 +95,11 @@ export function StockWorkspace() {
 
   async function onGenerateReport() {
     setLoadingReport(true);
+    setReportError("");
     try {
       setReport(await generateReport(selectedTicker));
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : "Could not generate the report.");
     } finally {
       setLoadingReport(false);
     }
@@ -186,6 +192,7 @@ export function StockWorkspace() {
     const normalizedTicker = ticker.toUpperCase();
     selectTicker(normalizedTicker);
     setReport(null);
+    setReportError("");
     loadProfile(normalizedTicker);
   }
 
@@ -198,6 +205,7 @@ export function StockWorkspace() {
     const ticker = normalizedTickerInput;
     selectTicker(ticker);
     setReport(null);
+    setReportError("");
     setProfile(null);
     setProfileError("");
     setTickerInput("");
@@ -249,7 +257,7 @@ export function StockWorkspace() {
           </div>
           <div className="grid grid-cols-3 gap-2 text-right text-sm">
             <Metric label="Watchlist" value={String(stocks.length)} />
-            <Metric label="Model" value="baseline-v0" />
+            <Metric label="Model" value={profile?.modelVersion ?? "Not loaded"} />
             <Metric label="Reports" value={report ? "1" : "0"} />
           </div>
         </header>
@@ -410,12 +418,22 @@ export function StockWorkspace() {
                         {(profile.confidence * 100).toFixed(0)}% confidence
                       </span>
                     </div>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      <Metric
+                        label="Predicted 4W return"
+                        value={profile.predictedReturn4w === null ? "Unavailable" : formatPercent(profile.predictedReturn4w)}
+                      />
+                      <Metric label="Features as of" value={formatDate(profile.classificationAsOf)} />
+                    </div>
                     <div className="mt-5 flex flex-wrap gap-2">
                       {profile.topFeatures.map((feature) => (
                         <span key={feature} className="rounded bg-zinc-100 px-2 py-1 text-xs text-zinc-700">
                           {feature}
                         </span>
                       ))}
+                      {profile.topFeatures.length === 0 ? (
+                        <span className="text-xs text-zinc-500">ML service or ticker features unavailable.</span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -429,10 +447,13 @@ export function StockWorkspace() {
                             {(report.confidence * 100).toFixed(0)}% confidence
                           </span>
                         </div>
-                        <p>{report.summary}</p>
-                        <ReportList title="Rationale" items={report.rationale} />
-                        <ReportList title="Risks" items={report.risks} />
-                        <ReportList title="Catalysts" items={report.catalysts} />
+                        <div>
+                          <span>{report.summary}</span>
+                          <SourceLinks sourceIds={report.summarySourceIds} sources={report.sources} />
+                        </div>
+                        <ReportList title="Rationale" items={report.rationale} sources={report.sources} />
+                        <ReportList title="Risks" items={report.risks} sources={report.sources} />
+                        <ReportList title="Catalysts" items={report.catalysts} sources={report.sources} />
                         <p className="text-xs text-zinc-500">{report.disclaimer}</p>
                       </div>
                     ) : (
@@ -442,6 +463,14 @@ export function StockWorkspace() {
                     )}
                   </div>
                 </div>
+
+                {loadingReport ? <NewsEvidenceSkeleton /> : null}
+                {reportError ? (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                    {reportError}
+                  </div>
+                ) : null}
+                {report && !loadingReport ? <LatestCompanyNews report={report} /> : null}
               </>
             ) : (
               <div className="rounded-lg border border-zinc-200 bg-panel p-5 text-sm text-zinc-500">
@@ -572,15 +601,186 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ReportList({ title, items }: { title: string; items: string[] }) {
+function ReportList({
+  title,
+  items,
+  sources
+}: {
+  title: string;
+  items: AnalysisPoint[];
+  sources: ReportSource[];
+}) {
   return (
     <div>
       <p className="font-semibold text-ink">{title}</p>
       <ul className="mt-1 list-inside list-disc space-y-1">
         {items.map((item) => (
-          <li key={item}>{item}</li>
+          <li key={item.text}>
+            {item.text}
+            <SourceLinks sourceIds={item.sourceIds} sources={sources} />
+          </li>
         ))}
       </ul>
     </div>
   );
+}
+
+function SourceLinks({ sourceIds, sources }: { sourceIds: string[]; sources: ReportSource[] }) {
+  const sourceMap = new Map(sources.map((source) => [source.id, source]));
+  const linkedSources = sourceIds
+    .map((sourceId) => sourceMap.get(sourceId))
+    .filter((source): source is ReportSource => Boolean(source));
+
+  if (linkedSources.length === 0) {
+    return null;
+  }
+
+  return (
+    <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+      {linkedSources.map((source) => (
+        <a
+          key={source.id}
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={source.title}
+          className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100"
+        >
+          {source.id}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+function LatestCompanyNews({ report }: { report: AnalysisReport }) {
+  const sourceMap = new Map(report.sources.map((source) => [source.id, source]));
+
+  return (
+    <section className="rounded-lg border border-zinc-200 bg-panel p-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-base font-semibold text-ink">Latest company news</h3>
+          <p className="mt-1 text-xs text-zinc-500">Web evidence used to support the investment suggestion.</p>
+        </div>
+        <NewsStatusBadge report={report} />
+      </div>
+
+      {report.newsStatus === "unavailable" ? (
+        <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Current web news was unavailable. This recommendation uses the cached stock profile only.
+        </div>
+      ) : report.news.length === 0 ? (
+        <div className="mt-4 rounded-md border border-zinc-200 bg-white p-4 text-sm text-zinc-500">
+          No material company news was found in the recent search window.
+        </div>
+      ) : (
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          {report.news.map((item) => {
+            const itemSources = item.sourceIds
+              .map((sourceId) => sourceMap.get(sourceId))
+              .filter((source): source is ReportSource => Boolean(source));
+            return (
+              <article key={item.id} className="rounded-md border border-zinc-200 bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="font-semibold leading-snug text-ink">{item.headline}</h4>
+                  <span className={getImpactClassName(item.impact)}>{item.impact}</span>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-zinc-700">{item.summary}</p>
+                <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500">
+                  <span>Published: {formatNewsDate(item.publishedAt)}</span>
+                  {item.eventDate && item.eventDate !== item.publishedAt ? (
+                    <span>Event: {formatNewsDate(item.eventDate)}</span>
+                  ) : null}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {itemSources.map((source) => (
+                    <a
+                      key={source.id}
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded border border-zinc-200 px-2 py-1 text-xs font-medium text-sky-800 hover:bg-sky-50"
+                    >
+                      {source.publisher} ↗
+                    </a>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {report.sources.length > 0 ? (
+        <details className="mt-5 border-t border-zinc-200 pt-4 text-sm">
+          <summary className="cursor-pointer font-semibold text-ink">
+            All web sources ({report.sources.length})
+          </summary>
+          <ul className="mt-3 space-y-2">
+            {report.sources.map((source) => (
+              <li key={source.id}>
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sky-800 hover:underline"
+                >
+                  {source.id}: {source.title}
+                </a>
+                <span className="ml-2 text-xs text-zinc-500">{source.publisher}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function NewsStatusBadge({ report }: { report: AnalysisReport }) {
+  const label = report.newsStatus === "cached" ? "Cached news" : report.newsStatus === "fresh" ? "Fresh search" : "News unavailable";
+  const className = report.newsStatus === "unavailable"
+    ? "bg-amber-50 text-amber-900"
+    : report.newsStatus === "cached"
+      ? "bg-zinc-100 text-zinc-700"
+      : "bg-emerald-50 text-emerald-800";
+  return (
+    <span className={`w-fit rounded px-2 py-1 text-xs font-semibold ${className}`}>
+      {label}{report.newsAsOf ? ` · ${formatNewsDate(report.newsAsOf)}` : ""}
+    </span>
+  );
+}
+
+function NewsEvidenceSkeleton() {
+  return (
+    <section className="rounded-lg border border-zinc-200 bg-panel p-5" aria-label="Searching current company news">
+      <div className="h-5 w-44 animate-pulse rounded bg-zinc-200" />
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {[0, 1].map((item) => (
+          <div key={item} className="rounded-md border border-zinc-200 bg-white p-4">
+            <div className="h-4 w-3/4 animate-pulse rounded bg-zinc-200" />
+            <div className="mt-4 h-3 w-full animate-pulse rounded bg-zinc-100" />
+            <div className="mt-2 h-3 w-5/6 animate-pulse rounded bg-zinc-100" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function formatNewsDate(value: string | null): string {
+  if (!value) return "Not reported";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(date);
+}
+
+function getImpactClassName(impact: AnalysisReport["news"][number]["impact"]): string {
+  const base = "shrink-0 rounded px-2 py-1 text-[10px] font-semibold uppercase";
+  if (impact === "positive") return `${base} bg-emerald-50 text-emerald-800`;
+  if (impact === "negative") return `${base} bg-red-50 text-red-800`;
+  if (impact === "mixed") return `${base} bg-amber-50 text-amber-800`;
+  return `${base} bg-zinc-100 text-zinc-700`;
 }
